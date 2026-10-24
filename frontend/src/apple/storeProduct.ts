@@ -1,14 +1,45 @@
-import { redownloadEndpoint, volumeStoreEndpoint } from './config';
+import { fetchBag } from './bag';
 import { getCurrentVersionId } from './currentVersion';
+import { entDownloadEndpoint, fetchEntProduct, EntDownloadHTTPError, EntDownloadTerminalError } from './entDownload';
 import { extractAndMergeCookies } from './cookies';
 import { buildPlist } from './plist';
 import { appleRequest } from './request';
 import { authenticatedStoreHeaders } from './storeHeaders';
 import { parseStoreResponse } from './storeResponse';
+import { redownloadEndpoint, volumeStoreEndpoint } from './config';
 import type { StoreDownloadEndpoint } from './config';
 import type { Account, Software } from '../types';
 
 export async function fetchStoreProduct(account: Account, app: Software, explicitVersionId?: string) {
+  const bag = await fetchBag(account.deviceIdentifier);
+  const endpoint = entDownloadEndpoint(bag.entDownloadURL, account.deviceIdentifier);
+  let versionId = explicitVersionId;
+  let fallbackAccount = account;
+  let entError: unknown;
+  if (endpoint) {
+    try {
+      versionId ||= await getCurrentVersionId(account, app);
+      return await fetchEntProduct(account, app, endpoint, versionId, (cookies) => {
+        fallbackAccount = { ...account, cookies };
+      });
+    } catch (error) {
+      // Do not turn a sign-in denial or rate limit into more requests.
+      if (error instanceof EntDownloadTerminalError) throw error;
+      if (error instanceof EntDownloadHTTPError && [401, 429].includes(error.status)) throw error;
+      entError = error;
+    }
+  }
+  try {
+    return await fetchLegacyStoreProduct(fallbackAccount, app, versionId);
+  } catch (error) {
+    if (entError instanceof Error && error instanceof Error) {
+      throw new Error(`${error.message} (ent/download: ${entError.message})`);
+    }
+    throw error;
+  }
+}
+
+async function fetchLegacyStoreProduct(account: Account, app: Software, explicitVersionId?: string) {
   const deviceId = account.deviceIdentifier;
   let cookies = [...account.cookies];
 

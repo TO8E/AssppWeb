@@ -13,7 +13,7 @@ import {
 const userAgent =
   "Configurator/2.17 (Macintosh; OS X 15.2; 24C5089c) AppleWebKit/0620.1.16.11.6";
 
-// Serves the four Apple binaries the browser-side SAP signer runs under
+// Serves the five Apple binaries the browser-side SAP signer runs under
 // emulation. They are public components of a 2013 OS X release, carry no
 // credentials, and are identical for every user, so they are plain static
 // files rather than anything per-account.
@@ -82,7 +82,7 @@ router.get("/sap/assets/:name", async (req: Request, res: Response) => {
   const name = String(req.params.name ?? "");
   const spec = REQUIRED_ASSETS.find((asset) => asset.name === name);
 
-  // Only the four known names, so the parameter can never walk the filesystem.
+  // Only the five known names, so the parameter can never walk the filesystem.
   if (!spec) {
     res.status(404).json({ error: "Unknown SAP asset" });
     return;

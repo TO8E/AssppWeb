@@ -1,2 +1,5 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Preserve whitespace in upstream diff context so emulator patches remain applicable.
+frontend/scripts/unicorn-wasm-patch/patches/*.patch -whitespace

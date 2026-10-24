@@ -24,6 +24,7 @@ export interface AssetProgress {
 
 interface AssetStatus {
   ready: boolean;
+  available?: string[];
   fetching: boolean;
   missing: string[];
   progress: { stage: string; found: string[] } | null;
@@ -44,12 +45,16 @@ async function status(headers: Record<string, string>): Promise<AssetStatus> {
  * if not. They land in its data directory and stay there, so this is a
  * one-off on a fresh deployment rather than something every visitor pays.
  */
-async function ensureInstalled(
+export async function ensureInstalled(
   headers: Record<string, string>,
   onProgress?: (progress: AssetProgress) => void,
+  requiredFiles: readonly string[] = Object.values(FILES),
 ): Promise<void> {
+  const ready = (state: AssetStatus) => state.available
+    ? requiredFiles.every((name) => state.available!.includes(name))
+    : state.ready;
   let state = await status(headers);
-  if (state.ready) return;
+  if (ready(state)) return;
 
   if (!state.fetching) {
     const response = await fetch("/api/sap/assets/fetch", {
@@ -70,7 +75,7 @@ async function ensureInstalled(
     await new Promise((resolve) => setTimeout(resolve, FETCH_POLL_MS));
     state = await status(headers);
 
-    if (state.ready) return;
+    if (ready(state)) return;
     if (state.error) throw new Error(state.error);
 
     // Report as an asset-shaped step so the caller has one progress channel.
@@ -78,7 +83,7 @@ async function ensureInstalled(
     onProgress?.({
       name: state.progress?.stage ?? "server",
       loaded: found,
-      total: 4,
+      total: state.missing.length + (state.available?.length ?? 0) || 5,
     });
   }
 }
@@ -90,7 +95,10 @@ export async function assetsReady(
   try {
     const response = await fetch("/api/sap/assets", { headers });
     if (!response.ok) return false;
-    return Boolean((await response.json()).ready);
+    const state: AssetStatus = await response.json();
+    return state.available
+      ? Object.values(FILES).every((name) => state.available!.includes(name))
+      : Boolean(state.ready);
   } catch {
     return false;
   }

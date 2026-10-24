@@ -11,6 +11,15 @@ describe("apple/bag", () => {
     vi.restoreAllMocks();
   });
 
+  it.each([true, false])('reads the ent endpoint even without an auth URL (nested: %s)', async (nested) => {
+    const endpoint = 'https://downloaddispatch.itunes.apple.com/WebObjects/DownloadDispatch.woa/wa/ent/download';
+    const values = { volumeStoreDownloadProduct: endpoint };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, text: async () => buildPlist(nested ? { urlBag: values } : values) }));
+    const result = await fetchBag('aabbccddeeff');
+    expect(result.entDownloadURL).toBe(endpoint);
+    expect(result.authURL).toBe(defaultAuthURL);
+  });
+
   it('normalizes the legacy authentication endpoint from urlBag', async () => {
     const xml = buildPlist({
       urlBag: {

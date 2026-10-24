@@ -31,7 +31,7 @@ done
 changed=0
 trap - ERR INT TERM
 
-printf '新镜像已启动。正在检查并准备 SAP 公共资源（首次需要从苹果下载约 38 MB 的资源）。\n'
+printf '新镜像已启动。正在检查并准备 SAP 公共资源（首次需要从苹果下载约 40 MB 的资源）。\n'
 if ! docker exec -i "$container" node --input-type=module < "$bundle_dir/prepare-assets.mjs"; then
   printf '镜像已更新，但 SAP 资源准备失败。请保留错误输出；也可执行上述回滚命令。\n' >&2
   exit 2

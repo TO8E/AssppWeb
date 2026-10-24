@@ -137,3 +137,6 @@ references/
 mnt/
 tunnel/
 deploy.sh
+
+# Generated emulator rebuild sources
+frontend/scripts/unicorn-wasm-patch/unicorn-src/

@@ -3,6 +3,7 @@ import { parsePlist } from './plist';
 
 export interface BagOutput {
   authURL: string;
+  entDownloadURL?: string;
 }
 
 export const defaultAuthURL =
@@ -52,6 +53,7 @@ export async function fetchBag(deviceId: string): Promise<BagOutput> {
   try {
     const resp = await fetch(`/api/bag?guid=${encodeURIComponent(deviceId)}`, {
       headers: authHeaders(),
+      signal: AbortSignal.timeout(30_000),
     });
     if (!resp.ok) {
       const err = await resp.json().catch(() => ({ error: resp.statusText }));
@@ -75,10 +77,13 @@ export async function fetchBag(deviceId: string): Promise<BagOutput> {
       console.warn(
         "[Bag] authenticateAccount URL not found in bag, using default auth endpoint",
       );
-      return { authURL: defaultAuthURL };
     }
 
-    return { authURL: normalizeAuthURL(authURL) };
+    const entDownloadURL = dict.volumeStoreDownloadProduct ?? urlBag?.volumeStoreDownloadProduct;
+    return {
+      authURL: authURL ? normalizeAuthURL(authURL) : defaultAuthURL,
+      ...(typeof entDownloadURL === 'string' ? { entDownloadURL } : {}),
+    };
   } catch (error) {
     console.warn(
       `[Bag] Failed to fetch/parse bag, using default auth endpoint: ${

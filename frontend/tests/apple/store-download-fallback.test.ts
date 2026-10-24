@@ -1,11 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getDownloadInfo } from '../../src/apple/download';
 import { buildPlist, parsePlist } from '../../src/apple/plist';
+import { fetchBag } from '../../src/apple/bag';
 import { getCurrentVersionId } from '../../src/apple/currentVersion';
 import { appleRequest } from '../../src/apple/request';
 import { listVersions } from '../../src/apple/versionFinder';
 import { getVersionMetadata } from '../../src/apple/versionLookup';
 import type { Account, Software } from '../../src/types';
+
+vi.mock('../../src/apple/bag', () => ({ fetchBag: vi.fn().mockResolvedValue({ authURL: '' }) }));
 
 vi.mock('../../src/apple/currentVersion', () => ({ getCurrentVersionId: vi.fn() }));
 
@@ -45,7 +48,7 @@ const operations = [
 ];
 
 describe('historical version metadata', () => {
-  beforeEach(() => { vi.resetAllMocks(); vi.mocked(getCurrentVersionId).mockResolvedValue('101'); });
+  beforeEach(() => { vi.resetAllMocks(); vi.mocked(fetchBag).mockResolvedValue({ authURL: '' }); vi.mocked(getCurrentVersionId).mockResolvedValue('101'); });
 
   it.each(['2011-09-08T22:19:39Z', undefined, 'invalid-date'])('loads the version number independently of the app release date: %s', async (releaseDate) => {
     const metadata = { bundleShortVersionString: '16.25.1', ...(releaseDate === undefined ? {} : { releaseDate }) };
@@ -57,7 +60,7 @@ describe('historical version metadata', () => {
 
 for (const operation of operations) {
   describe(`${operation.name} fallback`, () => {
-    beforeEach(() => { vi.resetAllMocks(); vi.mocked(getCurrentVersionId).mockResolvedValue('101'); });
+    beforeEach(() => { vi.resetAllMocks(); vi.mocked(fetchBag).mockResolvedValue({ authURL: '' }); vi.mocked(getCurrentVersionId).mockResolvedValue('101'); });
 
     it.each([
       { status: 0, jingleDocType: 'purchaseSuccess', songList: [] },

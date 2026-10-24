@@ -2,7 +2,7 @@
 // emulation, straight from Apple's software update CDN.
 //
 // They live inside a 2013 OS X update package: a xar container holding a
-// bzip2-compressed cpio archive. Only four files out of it are wanted and the
+// bzip2-compressed cpio archive. Only five files out of it are wanted and the
 // package is far larger than they are, so this reads it with range requests
 // and stops as soon as it has them, the way ipatool's internal/sap/assets
 // does.
@@ -61,6 +61,12 @@ export const REQUIRED_ASSETS: AssetSpec[] = [
     path: "./System/Library/PrivateFrameworks/CoreFP.framework/Versions/A/CoreFP.icxs",
     size: 5288352,
     sha256: "473e78af86979f5bd4f6269561caf770b3d16c098d918846eeac8cdd2fe6566a",
+  },
+  {
+    name: 'storeagent',
+    path: './System/Library/PrivateFrameworks/CommerceKit.framework/Versions/A/Resources/storeagent',
+    size: 2580176,
+    sha256: '70ce036f9dbcbc04db9511ebd08de0dd3cbc35ccc9d44b089c90170cb5453c59',
   },
 ];
 

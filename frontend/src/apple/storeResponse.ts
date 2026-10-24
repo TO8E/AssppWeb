@@ -3,7 +3,7 @@ import { shouldRetryRedownload } from './config';
 import { parsePlist } from './plist';
 import type { AppleResponse } from './request';
 
-export type StoreEndpointKind = 'volumeStore' | 'redownload' | 'updateProduct';
+export type StoreEndpointKind = 'volumeStore' | 'redownload' | 'updateProduct' | 'ent/download';
 
 type StoreReply =
   | { action: 'fallback' }
