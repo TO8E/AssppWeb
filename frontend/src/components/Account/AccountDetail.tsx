@@ -8,16 +8,20 @@ import { Input } from '../common/FormControl';
 import Section, { InfoRow } from '../common/Section';
 import Spinner from '../common/Spinner';
 import SapStatus from '../common/SapStatus';
+import { useAccountLogin } from '../../hooks/useAccountLogin';
 import { useAccountRoutes } from '../../hooks/useAccountRoutes';
 import { usePrivacy } from '../../hooks/usePrivacy';
 import { useAccounts } from '../../hooks/useAccounts';
 import { useToastStore } from '../../store/toast';
-import { authenticate, AuthenticationError } from '../../apple/authenticate';
 import { getErrorMessage } from '../../utils/error';
 import { storeIdToCountry } from '../../apple/config';
 
 export default function AccountDetail() {
   const { email, accountId } = useParams<{ email: string; accountId: string }>();
+  return <AccountDetailPage key={accountId ?? email} email={email} accountId={accountId} />;
+}
+
+function AccountDetailPage({ email, accountId }: { email?: string; accountId?: string }) {
   const { privacyMode } = usePrivacy();
   const navigate = useNavigate();
   const { t } = useTranslation();
@@ -33,7 +37,7 @@ export default function AccountDetail() {
   const [showDelete, setShowDelete] = useState(false);
   const [reauthing, setReauthing] = useState(false);
   const [reauthCode, setReauthCode] = useState("");
-  const [needsCode, setNeedsCode] = useState(false);
+  const { login, needsCode, retry } = useAccountLogin();
 
   useEffect(() => {
     loadAccounts();
@@ -80,27 +84,19 @@ export default function AccountDetail() {
     setReauthing(true);
 
     try {
-      const updated = await authenticate(
+      const updated = await login(
         account.email,
         account.password,
-        needsCode && reauthCode ? reauthCode : undefined,
-        account.cookies,
         account.deviceIdentifier,
+        account.cookies,
+        needsCode ? reauthCode : undefined,
       );
       await updateAccount(updated);
-      setNeedsCode(false);
       setReauthCode("");
       addToast(t("accounts.detail.reauthSuccess"), "success");
     } catch (err) {
-      if (err instanceof AuthenticationError && err.codeRequired) {
-        setNeedsCode(true);
-        addToast(err.message, "error");
-      } else {
-        addToast(
-          getErrorMessage(err, t("accounts.detail.reauthFailed")),
-          "error",
-        );
-      }
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      addToast(getErrorMessage(err, t('accounts.detail.reauthFailed')), 'error');
     } finally {
       setReauthing(false);
     }
@@ -153,6 +149,7 @@ export default function AccountDetail() {
           </dl>
         </Section>
 
+        {retry && <p role="status" className="text-sm">{t('errors.auth.retrying', retry)}</p>}
         {needsCode && (
           <Section>
             <label
@@ -177,7 +174,7 @@ export default function AccountDetail() {
               />
               <Button
                 onClick={handleReauth}
-                disabled={reauthing || !reauthCode}
+                disabled={reauthing || !/^\d{6}$/.test(reauthCode)}
                 variant="primary" className="shrink-0"
               >
                 {reauthing && <Spinner />}

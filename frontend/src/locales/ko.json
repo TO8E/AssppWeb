@@ -476,6 +476,11 @@
     "auth": {
       "requiresVerification": "2단계 인증 코드가 필요합니다. 인증 코드 팝업이 뜨지 않으면 https://account.apple.com 에 로그인하여 알림을 트리거한 후 2FA 코드 필드에 입력하세요.",
       "redirectLocation": "리디렉션 주소를 가져올 수 없습니다",
+      "retrying": "Apple이 HTTP {{status}}을 반환했습니다. {{seconds}}초 후 다시 시도합니다.",
+      "transientFailure": "세 번 시도했지만 Apple이 HTTP {{status}}을 반환했습니다. 나중에 다시 시도하세요.",
+      "retryLater": "Apple이 HTTP {{status}}을 반환했습니다. {{seconds}}초 후 다시 시도하세요.",
+      "invalidResponse": "Apple 로그인 응답을 읽을 수 없습니다(HTTP {{status}}).",
+      "invalidCode": "인증 코드가 올바르지 않습니다.",
       "emptyBody": "인증 실패: 서버가 빈 본문과 함께 HTTP {{status}}를 반환했습니다",
       "missingAccountInfo": "응답에 accountInfo가 없습니다",
       "missingAddress": "응답에 address가 없습니다",

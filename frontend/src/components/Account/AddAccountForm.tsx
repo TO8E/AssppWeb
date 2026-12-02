@@ -8,10 +8,10 @@ import { Input } from '../common/FormControl';
 import Section from '../common/Section';
 import Spinner from '../common/Spinner';
 import SapStatus from '../common/SapStatus';
+import { useAccountLogin } from '../../hooks/useAccountLogin';
 import { usePrivacy } from '../../hooks/usePrivacy';
 import { useAccounts } from '../../hooks/useAccounts';
 import { useToastStore } from '../../store/toast';
-import { authenticate, AuthenticationError } from '../../apple/authenticate';
 import { getErrorMessage } from '../../utils/error';
 import { generateDeviceId } from '../../apple/config';
 
@@ -26,9 +26,14 @@ export default function AddAccountForm() {
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [deviceId, setDeviceId] = useState(() => generateDeviceId());
-  const [needsCode, setNeedsCode] = useState(false);
+  const { login, needsCode, resetChallenge, retry } = useAccountLogin();
   const [loading, setLoading] = useState(false);
 
+
+  function resetVerification() {
+    resetChallenge();
+    setCode('');
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -38,26 +43,13 @@ export default function AddAccountForm() {
       const cleanedDeviceId = deviceId.replace(/[: ]/g, "");
       setDeviceId(cleanedDeviceId);
 
-      const account = await authenticate(
-        email,
-        password,
-        needsCode && code ? code : undefined,
-        undefined,
-        cleanedDeviceId,
-      );
+      const account = await login(email, password, cleanedDeviceId, undefined, needsCode ? code : undefined);
       await addAccount(account);
       addToast(t("accounts.addForm.addSuccess"), "success");
       navigate("/accounts");
     } catch (err) {
-      if (err instanceof AuthenticationError && err.codeRequired) {
-        setNeedsCode(true);
-        addToast(err.message, "error");
-      } else {
-        addToast(
-          getErrorMessage(err, t("accounts.addForm.authFailed")),
-          "error",
-        );
-      }
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      addToast(getErrorMessage(err, t('accounts.addForm.authFailed')), 'error');
     } finally {
       setLoading(false);
     }
@@ -80,7 +72,10 @@ export default function AddAccountForm() {
                 type={privacyMode ? "password" : "text"}
                 required
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  resetVerification();
+                }}
                 disabled={loading}
                 placeholder={privacyMode ? undefined : t("accounts.addForm.emailPlaceholder")}
                 autoComplete={privacyMode ? "off" : "username"}
@@ -100,7 +95,10 @@ export default function AddAccountForm() {
                 type="password"
                 required
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  resetVerification();
+                }}
                 disabled={loading}
 
               />
@@ -149,7 +147,8 @@ export default function AddAccountForm() {
                   id="code"
                   type={privacyMode ? "password" : "text"}
                   inputMode="numeric"
-                  pattern="[0-9]*"
+                  required
+                  pattern="[0-9]{6}"
                   maxLength={6}
                   value={code}
                   onChange={(e) => setCode(e.target.value)}
@@ -176,7 +175,7 @@ export default function AddAccountForm() {
             </Button>
             <Button
               type="submit"
-              disabled={loading}
+              disabled={loading || (needsCode && !/^\d{6}$/.test(code))}
               variant="primary"
             >
               {loading && <Spinner />}
@@ -185,6 +184,7 @@ export default function AddAccountForm() {
                 : t("accounts.addForm.signIn")}
             </Button>
           </ActionGroup>
+          {retry && <p role="status" className="text-sm">{t('errors.auth.retrying', retry)}</p>}
           <SapStatus />
         </form>
       </div>

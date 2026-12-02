@@ -476,6 +476,11 @@
     "auth": {
       "requiresVerification": "验证需要双重认证代码。如果没有弹出验证码，请尝试在 https://account.apple.com 登录以触发提示，然后在双重认证代码字段中填写该代码。",
       "redirectLocation": "无法获取重定向地址",
+      "retrying": "Apple 返回 HTTP {{status}}，{{seconds}} 秒后自动重试。",
+      "transientFailure": "已尝试三次，Apple 仍返回 HTTP {{status}}。请稍后再试。",
+      "retryLater": "Apple 返回 HTTP {{status}}，请在 {{seconds}} 秒后再试。",
+      "invalidResponse": "Apple 返回了无法识别的登录响应（HTTP {{status}}）。",
+      "invalidCode": "验证码不正确，请重新输入。",
       "emptyBody": "认证失败：服务器返回 HTTP {{status}} 且响应体为空",
       "missingAccountInfo": "响应中缺少 accountInfo",
       "missingAddress": "响应中缺少 address",

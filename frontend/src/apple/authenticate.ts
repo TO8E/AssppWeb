@@ -1,183 +1,199 @@
-import type { Account, Cookie } from "../types";
-import { appleRequest } from "./request";
-import { buildPlist, parsePlist } from "./plist";
-import { extractAndMergeCookies } from "./cookies";
-import { fetchBag, defaultAuthURL } from "./bag";
-import { prepareSigner, signAction, type SetupProgress } from "./sap/client";
-import i18n from "../i18n";
+import i18n from '../i18n';
+import { fetchBag, normalizeAuthURL } from './bag';
+import { extractAndMergeCookies } from './cookies';
+import { buildPlist, parsePlist } from './plist';
+import { appleRequest } from './request';
+import { prepareSigner, signAction } from './sap/client';
+import type { Account, Cookie } from '../types';
+import type { SetupProgress } from './sap/client';
 
-/** The signature travels in a header, so it goes out base64-encoded. */
 function base64(bytes: Uint8Array): string {
-  let binary = "";
+  let binary = '';
   for (const byte of bytes) binary += String.fromCharCode(byte);
   return btoa(binary);
 }
 
 export class AuthenticationError extends Error {
-  constructor(
-    message: string,
-    public readonly codeRequired: boolean = false,
-  ) {
+  constructor(message: string, public readonly codeRequired = false) {
     super(message);
-    this.name = "AuthenticationError";
+    this.name = 'AuthenticationError';
   }
 }
 
-export async function authenticate(
+// Ported from Lakr233/AssppWeb #91 (f138860), #93 (c1dffe5) and #96 (485be0b).
+const retryDelays = [10_000, 20_000];
+
+function retryAfterMs(header?: string): number | undefined {
+  const value = header?.trim();
+  if (!value) return undefined;
+  if (/^\d+$/.test(value)) return Number(value) * 1000;
+  const date = Date.parse(value);
+  return Number.isNaN(date) ? undefined : Math.max(0, date - Date.now());
+}
+
+function waitForRetry(delay: number, signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', abort);
+      resolve();
+    }, delay);
+    function abort() {
+      clearTimeout(timer);
+      reject(signal!.reason);
+    }
+    signal?.addEventListener('abort', abort, { once: true });
+  });
+}
+
+function loginEndpoint(location: string, base?: URL): URL {
+  const url = new URL(location, base);
+  if (url.protocol !== 'https:' || url.username || url.password || url.port ||
+      !/^(?:auth|buy|p\d+-buy)\.itunes\.apple\.com$/.test(url.hostname)) {
+    throw new Error(i18n.t('errors.auth.redirectLocation'));
+  }
+  return new URL(normalizeAuthURL(url.href));
+}
+
+export type LoginProgress = SetupProgress | { phase: 'retry'; status: number; seconds: number };
+
+/** Both halves of a verification challenge share this instance in the browser. */
+export class AuthenticationSession {
+  private endpoint?: URL;
+  private storeFront = '';
+  private pod?: string;
+
+  constructor(
+    private readonly email: string,
+    private readonly password: string,
+    private readonly deviceId: string,
+    private cookies: Cookie[] = [],
+  ) {}
+
+  async authenticate(
+    code?: string,
+    onProgress?: (progress: LoginProgress) => void,
+    signal?: AbortSignal,
+  ): Promise<Account> {
+    if (!this.endpoint) {
+      const bag = await fetchBag(this.deviceId);
+      this.endpoint = loginEndpoint(bag.authURL);
+      this.endpoint.searchParams.set('guid', this.deviceId);
+    }
+
+    const body = buildPlist({
+      appleId: this.email,
+      attempt: code ? '2' : '4',
+      guid: this.deviceId,
+      password: code ? this.password + code : this.password,
+      rmp: '0',
+      why: 'signIn',
+    });
+
+    let retries = 0;
+    let redirects = 0;
+    let retriedStoreFailure = false;
+    for (;;) {
+      signal?.throwIfAborted();
+      await prepareSigner(this.deviceId, onProgress);
+      signal?.throwIfAborted();
+      onProgress?.({ phase: 'signing' });
+      const signature = await signAction(new TextEncoder().encode(body), this.deviceId);
+      signal?.throwIfAborted();
+      const response = await appleRequest({
+        method: 'POST',
+        host: this.endpoint.hostname,
+        path: this.endpoint.pathname + this.endpoint.search,
+        headers: {
+          'Content-Type': 'application/x-apple-plist',
+          'X-Apple-ActionSignature': base64(signature),
+        },
+        body,
+        cookies: this.cookies,
+      });
+      signal?.throwIfAborted();
+      this.cookies = extractAndMergeCookies(response.rawHeaders, this.cookies);
+      this.storeFront = response.headers['x-set-apple-store-front'] || this.storeFront;
+      this.pod = response.headers.pod || this.pod;
+
+      const { status, headers } = response;
+      if ([301, 302, 303, 307, 308].includes(status)) {
+        if (!headers.location || redirects >= 3) {
+          throw new Error(i18n.t('errors.auth.redirectLocation'));
+        }
+        this.endpoint = loginEndpoint(headers.location, this.endpoint);
+        redirects++;
+        continue;
+      }
+
+      if ([204, 404, 429].includes(status) || (status >= 500 && status < 600)) {
+        const requested = retryAfterMs(headers['retry-after']);
+        if (requested !== undefined && requested > 30_000) {
+          throw new Error(i18n.t('errors.auth.retryLater', { status, seconds: Math.ceil(requested / 1000) }));
+        }
+        if (retries === retryDelays.length) {
+          throw new Error(i18n.t('errors.auth.transientFailure', { status }));
+        }
+        const delay = requested === undefined ? retryDelays[retries] : Math.max(1000, requested);
+        retries++;
+        onProgress?.({ phase: 'retry', status, seconds: Math.ceil(delay / 1000) });
+        await waitForRetry(delay, signal);
+        continue;
+      }
+
+      if (!response.body.trim()) throw new Error(i18n.t('errors.auth.emptyBody', { status }));
+
+      let dict: Record<string, any>;
+      try {
+        dict = parsePlist(response.body);
+      } catch {
+        throw new Error(i18n.t('errors.auth.invalidResponse', { status }));
+      }
+      const failureMessage = dict.dialog?.explanation ?? dict.customerMessage;
+      if (status !== 200) {
+        throw new Error(failureMessage || i18n.t('errors.auth.invalidResponse', { status }));
+      }
+      if (!code && dict.failureType === '' && dict.customerMessage === 'MZFinance.BadLogin.Configurator_message') {
+        throw new AuthenticationError(i18n.t('errors.auth.requiresVerification'), true);
+      }
+      if (dict.failureType === '-5000' && !retriedStoreFailure) {
+        retriedStoreFailure = true;
+        continue;
+      }
+      if (dict.failureType === '5005') throw new Error(failureMessage || i18n.t('errors.auth.invalidCode'));
+      const info = dict.accountInfo;
+      if (!info) throw new Error(failureMessage ?? i18n.t('errors.auth.missingAccountInfo'));
+      const address = info.address;
+      if (!address) throw new Error(failureMessage ?? i18n.t('errors.auth.missingAddress'));
+
+      return {
+        email: this.email,
+        password: this.password,
+        appleId: info.appleId ?? '',
+        store: this.storeFront.split('-')[0],
+        storeFront: this.storeFront || undefined,
+        firstName: address.firstName ?? '',
+        lastName: address.lastName ?? '',
+        passwordToken: dict.passwordToken ?? '',
+        directoryServicesIdentifier: String(dict.dsPersonId ?? ''),
+        cookies: this.cookies,
+        deviceIdentifier: this.deviceId,
+        pod: this.pod,
+      };
+    }
+  }
+}
+
+export function authenticate(
   email: string,
   password: string,
   code?: string,
   existingCookies?: Cookie[],
-  deviceId: string = "",
+  deviceId = '',
   onProgress?: (progress: SetupProgress) => void,
 ): Promise<Account> {
-  let cookies: Cookie[] = existingCookies ? [...existingCookies] : [];
-  let storeFront = "";
-  let fullStoreFront = "";
-  let lastError: Error | null = null;
-
-  // Apple gates this endpoint behind a SAP signature, and producing one means
-  // emulating Apple's own signing code — slow enough to want a progress
-  // report, and done off the main thread. Nothing in the setup sees the
-  // password: it only needs the device identifier.
-  await prepareSigner(deviceId, onProgress);
-
-  const defaultAuthEndpoint = new URL(defaultAuthURL);
-  defaultAuthEndpoint.searchParams.set("guid", deviceId);
-  let requestHost = defaultAuthEndpoint.hostname;
-  let requestPath = `${defaultAuthEndpoint.pathname}${defaultAuthEndpoint.search}`;
-
-  const bag = await fetchBag(deviceId);
-  const authEndpoint = new URL(bag.authURL);
-  authEndpoint.searchParams.set("guid", deviceId);
-  requestHost = authEndpoint.hostname;
-  requestPath = `${authEndpoint.pathname}${authEndpoint.search}`;
-
-  let currentAttempt = 0;
-  let redirectAttempt = 0;
-
-  while (currentAttempt < 2 && redirectAttempt <= 3) {
-    currentAttempt++;
-
-    try {
-      const body: Record<string, string> = {
-        appleId: email,
-        attempt: code ? "2" : "4",
-        guid: deviceId,
-        password: code ? `${password}${code}` : password,
-        rmp: "0",
-        why: "signIn",
-      };
-
-      const plistBody = buildPlist(body);
-
-      // Signing takes about twelve seconds, so say so rather than going quiet.
-      onProgress?.({ phase: "signing" });
-      const signature = await signAction(new TextEncoder().encode(plistBody));
-
-      const headers: Record<string, string> = {
-        "Content-Type": "application/x-apple-plist",
-        "X-Apple-ActionSignature": base64(signature),
-      };
-
-      const response = await appleRequest({
-        method: "POST",
-        host: requestHost,
-        path: requestPath,
-        headers,
-        body: plistBody,
-        cookies,
-      });
-
-      cookies = extractAndMergeCookies(response.rawHeaders, cookies);
-
-      // Read store front
-      const storeHeader = response.headers["x-set-apple-store-front"];
-      if (storeHeader) {
-        fullStoreFront = storeHeader;
-        const parts = storeHeader.split("-");
-        if (parts[0]) {
-          storeFront = parts[0];
-        }
-      }
-
-      // Read pod
-      const podHeader = response.headers["pod"];
-      const pod = podHeader || undefined;
-
-      // Handle redirect. The native /fast auth host can answer with 301 as
-      // well as the usual 302, so follow the full set of redirect statuses.
-      if ([301, 302, 303, 307, 308].includes(response.status)) {
-        const location = response.headers["location"];
-        if (!location) {
-          throw new Error(i18n.t("errors.auth.redirectLocation"));
-        }
-        const url = new URL(location);
-        requestHost = url.hostname;
-        requestPath = url.pathname + url.search;
-        currentAttempt--;
-        redirectAttempt++;
-        continue;
-      }
-
-      // Handle non-plist responses (e.g. 403 with empty body)
-      if (!response.body.trim()) {
-        throw new Error(
-          i18n.t("errors.auth.emptyBody", { status: response.status }),
-        );
-      }
-
-      const dict = parsePlist(response.body) as Record<string, any>;
-
-      // Check for 2FA requirement
-      if (
-        dict.failureType === "" &&
-        !code &&
-        dict.customerMessage === "MZFinance.BadLogin.Configurator_message"
-      ) {
-        throw new AuthenticationError(
-          i18n.t("errors.auth.requiresVerification"),
-          true,
-        );
-      }
-
-      const failureMessage =
-        (dict.dialog as Record<string, any>)?.explanation ??
-        dict.customerMessage;
-
-      const accountInfo = dict.accountInfo as Record<string, any>;
-      if (!accountInfo) {
-        throw new Error(
-          failureMessage ?? i18n.t("errors.auth.missingAccountInfo"),
-        );
-      }
-
-      const address = accountInfo.address as Record<string, any>;
-      if (!address) {
-        throw new Error(failureMessage ?? i18n.t("errors.auth.missingAddress"));
-      }
-
-      const account: Account = {
-        email,
-        password,
-        appleId: (accountInfo.appleId as string) ?? "",
-        store: storeFront,
-        storeFront: fullStoreFront || undefined,
-        firstName: (address.firstName as string) ?? "",
-        lastName: (address.lastName as string) ?? "",
-        passwordToken: (dict.passwordToken as string) ?? "",
-        directoryServicesIdentifier: String(dict.dsPersonId ?? ""),
-        cookies,
-        deviceIdentifier: deviceId,
-        pod,
-      };
-
-      return account;
-    } catch (e) {
-      if (e instanceof AuthenticationError) throw e;
-      lastError = e instanceof Error ? e : new Error(String(e));
-    }
-  }
-
-  throw lastError ?? new Error(i18n.t("errors.auth.unknownReason"));
+  const session = new AuthenticationSession(email, password, deviceId, existingCookies);
+  return session.authenticate(code, onProgress && ((progress) => {
+    if (progress.phase !== 'retry') onProgress(progress);
+  }));
 }

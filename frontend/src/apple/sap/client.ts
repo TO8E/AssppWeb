@@ -150,21 +150,20 @@ export function prepareSigner(
 }
 
 /** Signs a request body. The signer must have been prepared first. */
-export function signAction(payload: Uint8Array): Promise<Uint8Array> {
-  if (!worker || !ready) {
-    return Promise.reject(new Error("SAP signer is not prepared"));
+export async function signAction(payload: Uint8Array, hardwareID: string): Promise<Uint8Array> {
+  const signingWorker = worker;
+  await ready;
+  if (!signingWorker || worker !== signingWorker || preparedFor !== hardwareID) {
+    throw new Error('SAP signer is not prepared for this device');
   }
 
-  return ready.then(
-    () =>
-      new Promise<Uint8Array>((resolve, reject) => {
-        const id = nextId++;
-        pending.set(id, { resolve, reject });
+  return new Promise<Uint8Array>((resolve, reject) => {
+    const id = nextId++;
+    pending.set(id, { resolve, reject });
 
-        const request: WorkerRequest = { type: "sign", id, payload };
-        worker!.postMessage(request, [payload.buffer]);
-      }),
-  );
+    const request: WorkerRequest = { type: 'sign', id, payload };
+    signingWorker.postMessage(request, [payload.buffer]);
+  });
 }
 
 /** The guid is hex; the signer wants the bytes behind it. */

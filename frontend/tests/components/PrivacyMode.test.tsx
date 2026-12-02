@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createInstance } from 'i18next';
 import { I18nextProvider } from 'react-i18next';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, Link } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AccountList from '../../src/components/Account/AccountList';
 import AccountDetail from '../../src/components/Account/AccountDetail';
@@ -26,7 +26,10 @@ import type { Account, DownloadTask } from '../../src/types';
 const mocks = vi.hoisted(() => ({ apiGet: vi.fn(), authenticate: vi.fn(), tasks: [] as DownloadTask[] }));
 vi.mock('../../src/apple/request', () => ({ appleRequest: vi.fn() }));
 vi.mock('../../src/apple/authenticate', () => ({
-  authenticate: mocks.authenticate,
+  AuthenticationSession: class {
+    constructor(private email: string, private password: string, private device: string) {}
+    authenticate(code?: string) { return mocks.authenticate(this.email, this.password, code, this.device, this); }
+  },
   AuthenticationError: class extends Error {
     constructor(message: string, public codeRequired = false) { super(message); }
   },
@@ -173,7 +176,48 @@ describe('privacy mode display coverage', () => {
     fireEvent.submit(container.querySelector('form')!);
     const input = await screen.findByLabelText(zhCN.accounts.addForm.code);
     expect(input).toHaveAttribute('type', 'password');
-    expect(mocks.authenticate).toHaveBeenCalledWith('new@private.test', 'fixture-password', undefined, undefined, expect.any(String));
+    const session = mocks.authenticate.mock.calls[0][4];
+    expect(mocks.authenticate).toHaveBeenCalledWith('new@private.test', 'fixture-password', undefined, expect.any(String), session);
+    fireEvent.change(input, { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: zhCN.accounts.addForm.verify }));
+    await waitFor(() => expect(mocks.authenticate).toHaveBeenCalledTimes(2));
+    expect(mocks.authenticate.mock.calls[1][2]).toBe('123456');
+    expect(mocks.authenticate.mock.calls[1][4]).toBe(session);
+
+    fireEvent.change(screen.getByLabelText('Apple ID (邮箱)'), { target: { value: 'other@private.test' } });
+    expect(screen.queryByLabelText(zhCN.accounts.addForm.code)).not.toBeInTheDocument();
+    fireEvent.submit(container.querySelector('form')!);
+    await screen.findByLabelText(zhCN.accounts.addForm.code);
+    expect(mocks.authenticate.mock.calls[2][0]).toBe('other@private.test');
+    expect(mocks.authenticate.mock.calls[2][2]).toBeUndefined();
+    expect(mocks.authenticate.mock.calls[2][4]).not.toBe(session);
+  });
+
+  it('continues reauthentication for the same account and discards the challenge on a route change', async () => {
+    mocks.authenticate.mockRejectedValue(new AuthenticationError('Verification required', true));
+    wrap(
+      <>
+        <Link to={'/accounts/' + second.email}>Next account</Link>
+        <Routes><Route path="/accounts/:email" element={<AccountDetail />} /></Routes>
+      </>,
+      '/accounts/' + account.email,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: zhCN.accounts.detail.reauth }));
+    const input = await screen.findByLabelText(zhCN.accounts.detail.code);
+    const firstSession = mocks.authenticate.mock.calls[0][4];
+    fireEvent.change(input, { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: zhCN.accounts.detail.verify }));
+    await waitFor(() => expect(mocks.authenticate).toHaveBeenCalledTimes(2));
+    expect(mocks.authenticate.mock.calls[1][4]).toBe(firstSession);
+    expect(mocks.authenticate.mock.calls[1][2]).toBe('123456');
+
+    fireEvent.click(screen.getByRole('link', { name: 'Next account' }));
+    expect(screen.queryByLabelText(zhCN.accounts.detail.code)).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: zhCN.accounts.detail.reauth }));
+    await screen.findByLabelText(zhCN.accounts.detail.code);
+    expect(mocks.authenticate.mock.calls[2][0]).toBe(second.email);
+    expect(mocks.authenticate.mock.calls[2][2]).toBeUndefined();
+    expect(mocks.authenticate.mock.calls[2][4]).not.toBe(firstSession);
   });
 
   it('hides existing notification contents immediately when enabled', () => {
