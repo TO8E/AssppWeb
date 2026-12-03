@@ -7,14 +7,13 @@ export interface BagOutput {
 }
 
 export const defaultAuthURL =
-  'https://auth.itunes.apple.com/auth/v1/native/fast/';
+  'https://auth.itunes.apple.com/auth/v1/native/fast';
 
-const NATIVE_AUTH_HOST = 'auth.itunes.apple.com';
 const legacyAuthPath = '/WebObjects/MZFinance.woa/wa/authenticate';
 const legacyAuthHostPattern = /^(?:buy|p\d+-buy)\.itunes\.apple\.com$/;
 
-// Normalize the initial bag URL only. A bare legacy entry can return a 301
-// without Location (ipatool PR #609). A redirect is resolved as supplied by Apple.
+// A bare legacy entry can return a 301 without Location (ipatool PR #609).
+// On the native service /fast and /fast/ are distinct routes.
 export function normalizeAuthURL(rawURL: string): string {
   let url: URL;
   try {
@@ -32,10 +31,6 @@ export function normalizeAuthURL(rawURL: string): string {
     url.pathname === legacyAuthPath
   ) {
     url.pathname = `${legacyAuthPath}/`;
-    return url.toString();
-  }
-  if (url.hostname === NATIVE_AUTH_HOST && url.pathname === '/auth/v1/native/fast') {
-    url.pathname = '/auth/v1/native/fast/';
     return url.toString();
   }
   return rawURL;

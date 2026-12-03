@@ -95,7 +95,7 @@ describe("apple/bag", () => {
 
     const result = await fetchBag("aabbccddeeff");
 
-    expect(result.authURL).toBe(defaultAuthURL);
+    expect(result.authURL).toBe('https://auth.itunes.apple.com/auth/v1/native/fast');
   });
 
   it("falls back when bag proxy returns non-OK", async () => {
@@ -115,21 +115,15 @@ describe("apple/bag", () => {
   });
 
   describe("normalizeAuthURL", () => {
-    it.each(['/auth/v1/native', '/auth/v1/native/?routing=a%2Fb'])('preserves native route %s', (path) => {
+    it.each([
+      '/auth/v1/native',
+      '/auth/v1/native/?routing=a%2Fb',
+      '/auth/v1/native/fast',
+      '/auth/v1/native/fast?routing=a%2Fb+c',
+      '/auth/v1/native/fast/',
+    ])('preserves the exact native route from the bag: %s', (path) => {
       const url = 'https://auth.itunes.apple.com' + path;
       expect(normalizeAuthURL(url)).toBe(url);
-    });
-
-    it("adds the trailing slash when /fast is already present", () => {
-      expect(
-        normalizeAuthURL("https://auth.itunes.apple.com/auth/v1/native/fast"),
-      ).toBe("https://auth.itunes.apple.com/auth/v1/native/fast/");
-    });
-
-    it("is idempotent on an already-normalized endpoint", () => {
-      expect(
-        normalizeAuthURL("https://auth.itunes.apple.com/auth/v1/native/fast/"),
-      ).toBe("https://auth.itunes.apple.com/auth/v1/native/fast/");
     });
 
     it.each([

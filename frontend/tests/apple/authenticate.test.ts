@@ -26,7 +26,10 @@ function response(status: number, overrides: Partial<AppleResponse> = {}): Apple
 }
 
 describe("apple/authenticate", () => {
-  afterEach(() => { vi.useRealTimers(); });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
 
   beforeEach(() => {
     vi.resetAllMocks();
@@ -242,9 +245,13 @@ describe("apple/authenticate", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('submits both login steps to the native route selected for this client', async () => {
+  it.each(['/auth/v1/native', '/auth/v1/native/fast'])('uses the bag path %s for both login steps', async (path) => {
     const device = 'aabbccddeeff';
-    vi.mocked(fetchBag).mockResolvedValueOnce({ authURL: 'https://auth.itunes.apple.com/auth/v1/native?region=us' });
+    const bag = await vi.importActual<typeof import('../../src/apple/bag')>('../../src/apple/bag');
+    vi.mocked(fetchBag).mockImplementationOnce(bag.fetchBag);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(buildPlist({
+      authenticateAccount: 'https://auth.itunes.apple.com' + path + '?region=us',
+    }))));
     vi.mocked(appleRequest).mockResolvedValueOnce(response(200, {
       body: buildPlist({ failureType: '', customerMessage: 'MZFinance.BadLogin.Configurator_message' }),
     }));
@@ -254,7 +261,7 @@ describe("apple/authenticate", () => {
     expect(fetchBag).toHaveBeenCalledExactlyOnceWith(device, 'login');
     for (const [request] of vi.mocked(appleRequest).mock.calls) {
       expect(request.host).toBe('auth.itunes.apple.com');
-      expect(request.path).toBe('/auth/v1/native?region=us&guid=' + device);
+      expect(request.path).toBe(path + '?region=us&guid=' + device);
       expect(request.headers?.['User-Agent']).toBe('AssppWeb/0.0.1');
     }
   });
