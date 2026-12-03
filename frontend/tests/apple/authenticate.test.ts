@@ -16,6 +16,11 @@ vi.mock("../../src/apple/request", () => ({
   appleRequest: vi.fn(),
 }));
 
+vi.mock('../../src/apple/libcurl-init', () => ({
+  initLibcurl: vi.fn(),
+  libcurl: { fetch: vi.fn() },
+}));
+
 vi.mock('../../src/apple/bag', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../src/apple/bag')>(),
   fetchBag: vi.fn(),
@@ -161,8 +166,9 @@ describe("apple/authenticate", () => {
     }
   });
 
-  it('continues the challenge at the same pod and signs the OTP again after a 204', async () => {
-    vi.useFakeTimers();
+  it('submits the verification POST with the challenge cookies to the same pod', async () => {
+    const transport = await vi.importActual<typeof import('../../src/apple/request')>('../../src/apple/request');
+    const { libcurl } = await import('../../src/apple/libcurl-init');
     const pod = 'p7-buy.itunes.apple.com';
     const path = '/WebObjects/MZFinance.woa/wa/authenticate/?Pod=7';
     const cookie = (value: string): [string, string] => ['Set-Cookie', value + '; Domain=.itunes.apple.com; Path=/; Secure'];
@@ -173,32 +179,28 @@ describe("apple/authenticate", () => {
         rawHeaders: [cookie('challenge=second')],
         body: buildPlist({ failureType: '', customerMessage: 'MZFinance.BadLogin.Configurator_message' }),
       }))
-      .mockResolvedValueOnce(response(204, { rawHeaders: [cookie('challenge=third')] }));
+      .mockImplementationOnce(transport.appleRequest);
+    vi.mocked(libcurl.fetch).mockResolvedValueOnce(Object.assign(new Response(buildPlist({
+      accountInfo: { appleId: 'test@example.com', address: {} },
+      passwordToken: 'fixture-token', dsPersonId: '123',
+    })), { raw_headers: [] }));
     const session = new AuthenticationSession('test@example.com', 'password', 'aabbccddeeff');
     await expect(session.authenticate()).rejects.toMatchObject({ codeRequired: true });
 
-    const report = vi.fn();
-    const result = session.authenticate('123456', report);
-    await vi.advanceTimersByTimeAsync(9999);
-    expect(appleRequest).toHaveBeenCalledTimes(3);
-    expect(report).toHaveBeenCalledWith({ phase: 'retry', status: 204, seconds: 10 });
-    await vi.advanceTimersByTimeAsync(1);
-    await expect(result).resolves.toMatchObject({ pod: '7', store: '143465', storeFront: '143465-19,34' });
+    await expect(session.authenticate('123456')).resolves.toMatchObject({ pod: '7', store: '143465', storeFront: '143465-19,34' });
     expect(fetchBag).toHaveBeenCalledTimes(1);
-    expect(appleRequest).toHaveBeenCalledTimes(4);
-    expect(signAction).toHaveBeenCalledTimes(4);
-
-    for (const i of [2, 3]) {
-      const request = vi.mocked(appleRequest).mock.calls[i][0];
-      expect(request.host).toBe(pod);
-      expect(request.path).toBe(path);
-      expect(request.cookies).toEqual(expect.arrayContaining([
-        expect.objectContaining({ name: 'route', value: 'first' }),
-        expect.objectContaining({ name: 'challenge', value: i === 2 ? 'second' : 'third' }),
-      ]));
-      expect(parsePlist(request.body!)).toMatchObject({ attempt: '2', password: 'password123456' });
-      expect(new TextDecoder().decode(vi.mocked(signAction).mock.calls[i][0])).toBe(request.body);
-    }
+    expect(signAction).toHaveBeenCalledTimes(3);
+    const body = new TextDecoder().decode(vi.mocked(signAction).mock.calls[2][0]);
+    expect(parsePlist(body)).toMatchObject({ attempt: '2', password: 'password123456' });
+    expect(libcurl.fetch).toHaveBeenCalledExactlyOnceWith('https://' + pod + path, expect.objectContaining({
+      method: 'POST', body,
+      headers: {
+        'User-Agent': expect.stringMatching(/^Configurator\//),
+        'Content-Type': 'application/x-apple-plist',
+        'X-Apple-ActionSignature': 'AQID/w==',
+        Cookie: 'route=first; challenge=second',
+      },
+    }));
   });
 
   it('follows Apple’s relative Location exactly after a 404, including a removed slash and encoded query', async () => {
@@ -264,7 +266,7 @@ describe("apple/authenticate", () => {
       passwordToken: 'token', storeFront: '143441-1,29', store: '143441',
     });
     expect(vi.mocked(appleRequest).mock.calls.map(([req]) => req.headers?.['X-Apple-Store-Front']))
-      .toEqual([undefined, '143441-1,29']);
+      .toEqual([undefined, undefined]);
     expect(fetchBag).toHaveBeenCalledExactlyOnceWith(device);
     expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/bag?guid=' + device, expect.any(Object));
     for (const [request] of vi.mocked(appleRequest).mock.calls) {
@@ -380,12 +382,40 @@ describe("apple/authenticate", () => {
     expect(appleRequest).not.toHaveBeenCalled();
   });
 
-  it('does not submit the code again after leaving the page during a retry wait', async () => {
+  it.each([
+    response(204), response(404), response(429), response(503),
+    response(200, { body: buildPlist({ failureType: '-5000' }) }),
+  ])('does not replay a verification code when Apple returns HTTP $status without a result', async (result) => {
+    vi.useFakeTimers();
+    vi.mocked(appleRequest).mockResolvedValueOnce(result);
+    const session = new AuthenticationSession('user', 'pw', 'aabbccddeeff');
+    const error = expect(session.authenticate('123456')).rejects.toMatchObject({
+      name: 'AuthenticationError', codeRequired: false,
+      message: i18n.t('errors.auth.verificationNoResult', {
+        endpoint: 'buy.itunes.apple.com/WebObjects/MZFinance.woa/wa/authenticate', statuses: String(result.status),
+      }),
+    });
+    await vi.runAllTimersAsync();
+    await error;
+    expect(appleRequest).toHaveBeenCalledTimes(1);
+    expect(signAction).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a short Retry-After to the user instead of replaying a verification code', async () => {
+    vi.mocked(appleRequest).mockResolvedValueOnce(response(429, { headers: { 'retry-after': '4' } }));
+    await expect(authenticate('user', 'pw', '123456')).rejects.toMatchObject({
+      name: 'AuthenticationError', codeRequired: false,
+      message: i18n.t('errors.auth.retryLater', { status: 429, seconds: 4 }),
+    });
+    expect(appleRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels a password retry when the user leaves the page', async () => {
     vi.useFakeTimers();
     vi.mocked(appleRequest).mockResolvedValueOnce(response(204));
     const controller = new AbortController();
     const session = new AuthenticationSession('user', 'pw', 'aabbccddeeff');
-    const failure = expect(session.authenticate('123456', undefined, controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    const failure = expect(session.authenticate(undefined, undefined, controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
     await vi.advanceTimersByTimeAsync(1);
     controller.abort();
     await vi.runAllTimersAsync();

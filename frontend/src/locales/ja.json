@@ -480,6 +480,7 @@
       "redirectRejected": "{{endpoint}} が無効な URL または許可されていない Apple サインイン先へのリダイレクトを返しました（HTTP {{statuses}}）。",
       "redirectLimit": "{{limit}} 回リダイレクトした後も、{{endpoint}} がさらにリダイレクトを要求しました（HTTP {{statuses}}）。",
       "retrying": "Apple が HTTP {{status}} を返しました。{{seconds}} 秒後に再試行します。",
+      "verificationNoResult": "Apple から確認コードの検証結果が返されませんでした（{{endpoint}}、HTTP {{statuses}}）。再試行するには、サインインし直して新しいコードを取得してください。",
       "transientFailure": "再試行しても、Apple の {{endpoint}} からサインイン結果が返されませんでした（HTTP {{statuses}}）。",
       "retryLater": "Apple が HTTP {{status}} を返しました。{{seconds}} 秒後にお試しください。",
       "invalidResponse": "Apple から予期しないサインイン応答が返されました（HTTP {{status}}）。",

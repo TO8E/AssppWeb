@@ -482,6 +482,7 @@
       "redirectRejected": "{{endpoint}} redirected to an invalid or unapproved Apple sign-in URL (HTTP {{statuses}}).",
       "redirectLimit": "After {{limit}} redirects, {{endpoint}} requested another redirect (HTTP {{statuses}}).",
       "retrying": "Apple returned HTTP {{status}}. Retrying in {{seconds}} s…",
+      "verificationNoResult": "Apple did not confirm the verification code ({{endpoint}}, HTTP {{statuses}}). To try again, sign in for a new code.",
       "transientFailure": "Apple did not return a sign-in result from {{endpoint}} after retrying (HTTP {{statuses}}).",
       "retryLater": "Apple returned HTTP {{status}}. Try again in {{seconds}} s.",
       "invalidResponse": "Apple returned an unexpected login response (HTTP {{status}}).",

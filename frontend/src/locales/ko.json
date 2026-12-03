@@ -480,6 +480,7 @@
       "redirectRejected": "{{endpoint}}에서 잘못된 주소 또는 허용되지 않은 Apple 로그인 주소로 리디렉션을 요청했습니다(HTTP {{statuses}}).",
       "redirectLimit": "{{limit}}회 리디렉션한 후에도 {{endpoint}}에서 추가 리디렉션을 요청했습니다(HTTP {{statuses}}).",
       "retrying": "Apple이 HTTP {{status}}을 반환했습니다. {{seconds}}초 후 다시 시도합니다.",
+      "verificationNoResult": "Apple에서 인증 코드 확인 결과를 보내지 않았습니다({{endpoint}}, HTTP {{statuses}}). 다시 시도하려면 로그인하여 새 코드를 받으세요.",
       "transientFailure": "재시도 후에도 Apple 로그인 서버 {{endpoint}}에서 로그인 결과를 받지 못했습니다(HTTP {{statuses}}).",
       "retryLater": "Apple이 HTTP {{status}}을 반환했습니다. {{seconds}}초 후 다시 시도하세요.",
       "invalidResponse": "Apple 로그인 응답을 읽을 수 없습니다(HTTP {{status}}).",

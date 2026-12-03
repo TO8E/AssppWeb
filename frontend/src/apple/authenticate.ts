@@ -117,7 +117,7 @@ export class AuthenticationSession {
         headers: {
           'Content-Type': 'application/x-apple-plist',
           'X-Apple-ActionSignature': base64(signature),
-          ...(this.storeFront && { 'X-Apple-Store-Front': this.storeFront }),
+          ...(!code && this.storeFront && { 'X-Apple-Store-Front': this.storeFront }),
         },
         body,
         cookies: this.cookies,
@@ -165,8 +165,11 @@ export class AuthenticationSession {
       }
       if (transient && !dict?.failureType && !failureMessage) {
         const requested = retryAfterMs(headers['retry-after']);
-        if (requested !== undefined && requested > 30_000) {
-          throw new Error(i18n.t('errors.auth.retryLater', { status, seconds: Math.ceil(requested / 1000) }));
+        if (requested !== undefined && (requested > 30_000 || (code && requested > 0))) {
+          throw new AuthenticationError(i18n.t('errors.auth.retryLater', { status, seconds: Math.ceil(requested / 1000) }));
+        }
+        if (code) {
+          throw new AuthenticationError(i18n.t('errors.auth.verificationNoResult', details));
         }
         if (retries >= retryDelays.length) {
           throw new Error(i18n.t('errors.auth.transientFailure', details));
@@ -185,6 +188,9 @@ export class AuthenticationSession {
       }
       if (!code && dict.failureType === '' && dict.customerMessage === 'MZFinance.BadLogin.Configurator_message') {
         throw new AuthenticationError(i18n.t('errors.auth.requiresVerification'), true);
+      }
+      if (dict.failureType === '-5000' && code) {
+        throw new AuthenticationError(failureMessage || i18n.t('errors.auth.verificationNoResult', details));
       }
       if (dict.failureType === '-5000' && !retriedStoreFailure) {
         retriedStoreFailure = true;

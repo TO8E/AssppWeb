@@ -480,6 +480,7 @@
       "redirectRejected": "{{endpoint}} перенаправил на некорректный или недопустимый адрес для входа в Apple (HTTP {{statuses}}).",
       "redirectLimit": "После {{limit}} перенаправлений {{endpoint}} запросил ещё одно (HTTP {{statuses}}).",
       "retrying": "Apple вернула HTTP {{status}}. Повтор через {{seconds}} с.",
+      "verificationNoResult": "Apple не вернула результат проверки кода ({{endpoint}}, HTTP {{statuses}}). Для повторной попытки начните вход заново и получите новый код.",
       "transientFailure": "После повторных попыток служба Apple {{endpoint}} не вернула результат входа (HTTP {{statuses}}).",
       "retryLater": "Apple вернула HTTP {{status}}. Повторите через {{seconds}} с.",
       "invalidResponse": "Неожиданный ответ Apple при входе (HTTP {{status}}).",

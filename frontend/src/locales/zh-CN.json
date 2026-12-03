@@ -480,6 +480,7 @@
       "redirectRejected": "{{endpoint}} 返回的跳转目标无效或不在允许的 Apple 登录地址范围内（HTTP {{statuses}}）。",
       "redirectLimit": "已跟随 {{limit}} 次跳转，{{endpoint}} 仍要求继续跳转（HTTP {{statuses}}）。",
       "retrying": "Apple 返回 HTTP {{status}}，{{seconds}} 秒后自动重试。",
+      "verificationNoResult": "Apple 没有返回验证码的验证结果（{{endpoint}}，HTTP {{statuses}}）。如需重试，请重新登录获取新验证码。",
       "transientFailure": "重试后，Apple 登录接口 {{endpoint}} 仍未返回登录结果（HTTP {{statuses}}）。",
       "retryLater": "Apple 返回 HTTP {{status}}，请在 {{seconds}} 秒后再试。",
       "invalidResponse": "Apple 返回了无法识别的登录响应（HTTP {{status}}）。",

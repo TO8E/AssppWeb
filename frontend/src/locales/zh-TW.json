@@ -480,6 +480,7 @@
       "redirectRejected": "{{endpoint}} 提供的重新導向目標無效或不在允許的 Apple 登入位址範圍內（HTTP {{statuses}}）。",
       "redirectLimit": "已重新導向 {{limit}} 次，{{endpoint}} 仍要求繼續重新導向（HTTP {{statuses}}）。",
       "retrying": "Apple 回傳 HTTP {{status}}，將在 {{seconds}} 秒後自動重試。",
+      "verificationNoResult": "Apple 未傳回驗證碼的驗證結果（{{endpoint}}，HTTP {{statuses}}）。如需重試，請重新登入以取得新的驗證碼。",
       "transientFailure": "重試後，Apple 登入服務 {{endpoint}} 仍未回傳登入結果（HTTP {{statuses}}）。",
       "retryLater": "Apple 回傳 HTTP {{status}}，請在 {{seconds}} 秒後再試。",
       "invalidResponse": "無法辨識 Apple 的登入回應（HTTP {{status}}）。",
