@@ -4,6 +4,7 @@ import { extractAndMergeCookies } from './cookies';
 import { buildPlist, parsePlist } from './plist';
 import { appleRequest } from './request';
 import { prepareSigner, signAction } from './sap/client';
+import { loginUserAgent } from './config';
 import type { Account, Cookie } from '../types';
 import type { SetupProgress } from './sap/client';
 
@@ -115,6 +116,7 @@ export class AuthenticationSession {
         host: endpoint.hostname,
         path: endpoint.pathname + endpoint.search,
         headers: {
+          'User-Agent': loginUserAgent,
           'Content-Type': 'application/x-apple-plist',
           'X-Apple-ActionSignature': base64(signature),
           ...(!code && this.storeFront && { 'X-Apple-Store-Front': this.storeFront }),

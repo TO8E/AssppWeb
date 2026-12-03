@@ -141,7 +141,7 @@ The Wisp server validates target hosts via `hostname_whitelist` in `backend/src/
 
 ## Bag Proxy (Backend)
 
-The backend proxies the bag endpoint via `GET /api/bag?guid=<deviceId>` using Node.js native HTTPS. Store lookups use the Configurator-compatible headers. For sign-in, `purpose=login` requests Apple’s `ix=6` bag with the same AssppWeb user agent as the browser login request. The bag response is public data (Apple service URLs) — no credentials are involved. See `backend/src/routes/bag.ts`.
+The backend proxies the bag endpoint via `GET /api/bag?guid=<deviceId>` using Node.js native HTTPS. Store lookups use Configurator 2.17. Both sign-in steps add `purpose=login` locally. The proxy sends Apple only the `guid` query and the same Configurator 2.21 user agent as the signed browser login POST. Apple uses the client version to select the login endpoint. See `backend/src/routes/bag.ts`.
 
 ## Backend
 

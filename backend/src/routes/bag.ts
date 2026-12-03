@@ -3,8 +3,6 @@ import https from "https";
 import { BAG_TIMEOUT_MS, BAG_MAX_BYTES } from "../config.js";
 
 const router = Router();
-const userAgent =
-  "Configurator/2.17 (Macintosh; OS X 15.2; 24C5089c) AppleWebKit/0620.1.16.11.6";
 
 // Proxy for Apple's bag endpoint.
 // The bag response is public data (Apple service URLs, no credentials).
@@ -24,8 +22,8 @@ router.get("/bag", async (req: Request, res: Response) => {
   }
 
   const login = req.query.purpose === 'login';
+  const clientVersion = login ? '2.21' : '2.17';
   const url = new URL('https://init.itunes.apple.com/bag.xml');
-  if (login) url.searchParams.set('ix', '6');
   url.searchParams.set('guid', guid);
 
   try {
@@ -34,7 +32,7 @@ router.get("/bag", async (req: Request, res: Response) => {
         url,
         {
           headers: {
-            'User-Agent': login ? 'AssppWeb/0.0.1' : userAgent,
+            'User-Agent': `Configurator/${clientVersion} (Macintosh; OS X 15.2; 24C5089c) AppleWebKit/0620.1.16.11.6`,
             Accept: "application/xml",
           },
           timeout: BAG_TIMEOUT_MS,

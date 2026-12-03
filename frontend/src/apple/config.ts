@@ -1,5 +1,6 @@
-export const userAgent =
-  "Configurator/2.17 (Macintosh; OS X 15.2; 24C5089c) AppleWebKit/0620.1.16.11.6";
+const configuratorPlatform = '(Macintosh; OS X 15.2; 24C5089c) AppleWebKit/0620.1.16.11.6';
+export const userAgent = `Configurator/2.17 ${configuratorPlatform}`;
+export const loginUserAgent = `Configurator/2.21 ${configuratorPlatform}`;
 
 export const countryCodeMap: Record<string, string> = {
   AE: "143481",

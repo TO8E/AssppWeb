@@ -17,9 +17,9 @@ describe("Bag Route", () => {
   });
 
   it.each([
-    { purpose: '', agent: 'Configurator/2.17', ix: null },
-    { purpose: '&purpose=login', agent: 'AssppWeb/0.0.1', ix: '6' },
-  ])('requests the Apple bag for "$purpose"', async ({ purpose, agent, ix }) => {
+    { purpose: '', version: '2.17' },
+    { purpose: '&purpose=login', version: '2.21' },
+  ])('requests the Apple bag for "$purpose"', async ({ purpose, version }) => {
     const getSpy = vi
       .spyOn(https, "get")
       .mockImplementation((url: any, options: any, cb: any) => {
@@ -45,16 +45,15 @@ describe("Bag Route", () => {
 
     expect(res.status).toBe(200);
     expect(res.text).toContain("<plist");
-    expect(res.headers['x-set-apple-store-front']).toBe(ix ? '143465-2,8' : undefined);
+    expect(res.headers['x-set-apple-store-front']).toBe(purpose ? '143465-2,8' : undefined);
     expect(res.headers['set-cookie']).toBeUndefined();
     expect(getSpy).toHaveBeenCalledTimes(1);
 
     const [target, options] = getSpy.mock.calls[0];
     const url = new URL(String(target));
     expect(url.origin + url.pathname).toBe('https://init.itunes.apple.com/bag.xml');
-    expect(url.searchParams.get('guid')).toBe('aabbccddeeff');
-    expect(url.searchParams.get('ix')).toBe(ix);
-    expect(options.headers['User-Agent']).toContain(agent);
+    expect(url.search).toBe('?guid=aabbccddeeff');
+    expect(options.headers['User-Agent']).toBe(`Configurator/${version} (Macintosh; OS X 15.2; 24C5089c) AppleWebKit/0620.1.16.11.6`);
     expect(options.headers.Accept).toBe("application/xml");
   });
 

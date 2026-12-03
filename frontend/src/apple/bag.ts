@@ -43,6 +43,7 @@ export function normalizeAuthURL(rawURL: string): string {
 export async function fetchBag(deviceId: string, loginStep?: 'password' | 'verification'): Promise<BagOutput> {
   try {
     const params = new URLSearchParams({ guid: deviceId });
+    if (loginStep) params.set('purpose', 'login');
     const resp = await fetch(`/api/bag?${params}`, {
       headers: authHeaders(),
       cache: loginStep ? 'no-store' : 'default',

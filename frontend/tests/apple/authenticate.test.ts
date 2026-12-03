@@ -219,7 +219,7 @@ describe("apple/authenticate", () => {
     expect(libcurl.fetch).toHaveBeenCalledExactlyOnceWith(verifyURL + '&guid=old', expect.objectContaining({
       method: 'POST', body,
       headers: {
-        'User-Agent': expect.stringMatching(/^Configurator\//),
+        'User-Agent': 'Configurator/2.21 (Macintosh; OS X 15.2; 24C5089c) AppleWebKit/0620.1.16.11.6',
         'Content-Type': 'application/x-apple-plist',
         'X-Apple-ActionSignature': 'AQID/w==',
         Cookie: 'route=first; challenge=second',
@@ -272,9 +272,9 @@ describe("apple/authenticate", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('uses the Configurator bag for first login and keeps the challenge for the code', async () => {
+  it('requests the login Bag and uses its native endpoint and client version for both submissions', async () => {
     const device = 'aabbccddeeff';
-    const endpoint = 'https://buy.itunes.apple.com/WebObjects/MZFinance.woa/wa/authenticate';
+    const endpoint = 'https://auth.itunes.apple.com/auth/v1/native';
     const bag = await vi.importActual<typeof import('../../src/apple/bag')>('../../src/apple/bag');
     vi.mocked(fetchBag).mockImplementation(bag.fetchBag);
     vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => new Response(buildPlist({
@@ -294,14 +294,14 @@ describe("apple/authenticate", () => {
     expect(vi.mocked(fetchBag).mock.calls).toEqual([[device, 'password'], [device, 'verification']]);
     expect(fetch).toHaveBeenCalledTimes(2);
     for (const [url, options] of vi.mocked(fetch).mock.calls) {
-      expect(url).toBe('/api/bag?guid=' + device);
+      expect(url).toBe('/api/bag?guid=' + device + '&purpose=login');
       expect(options).toMatchObject({ cache: 'no-store' });
       expect(options?.body).toBeUndefined();
     }
     for (const [request] of vi.mocked(appleRequest).mock.calls) {
-      expect('https://' + request.host + request.path).toBe(endpoint + '/');
+      expect('https://' + request.host + request.path).toBe(endpoint);
       expect(parsePlist(request.body!)).toMatchObject({ guid: device });
-      expect(request.headers).not.toHaveProperty('User-Agent');
+      expect(request.headers?.['User-Agent']).toBe('Configurator/2.21 (Macintosh; OS X 15.2; 24C5089c) AppleWebKit/0620.1.16.11.6');
     }
   });
 
