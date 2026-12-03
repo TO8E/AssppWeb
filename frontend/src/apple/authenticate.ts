@@ -69,7 +69,6 @@ export type LoginProgress = SetupProgress | { phase: 'retry'; status: number; se
 /** Both halves of a verification challenge share this instance in the browser. */
 export class AuthenticationSession {
   private endpoint?: URL;
-  private bagStoreFront?: string;
   private pod?: string;
 
   constructor(
@@ -86,10 +85,9 @@ export class AuthenticationSession {
     signal?: AbortSignal,
   ): Promise<Account> {
     if (!this.endpoint) {
-      const bag = await fetchBag(this.deviceId, 'login');
+      const bag = await fetchBag(this.deviceId);
       this.endpoint = loginEndpoint(bag.authURL, i18n.t('errors.auth.invalidEndpoint'));
       this.endpoint.searchParams.set('guid', this.deviceId);
-      this.bagStoreFront = bag.storeFront;
     }
 
     const body = buildPlist({
@@ -112,16 +110,14 @@ export class AuthenticationSession {
       onProgress?.({ phase: 'signing' });
       const signature = await signAction(new TextEncoder().encode(body), this.deviceId);
       signal?.throwIfAborted();
-      const requestStoreFront = this.storeFront || this.bagStoreFront;
       const response = await appleRequest({
         method: 'POST',
         host: this.endpoint.hostname,
         path: this.endpoint.pathname + this.endpoint.search,
         headers: {
-          'User-Agent': 'AssppWeb/0.0.1',
           'Content-Type': 'application/x-apple-plist',
           'X-Apple-ActionSignature': base64(signature),
-          ...(requestStoreFront && { 'X-Apple-Store-Front': requestStoreFront }),
+          ...(this.storeFront && { 'X-Apple-Store-Front': this.storeFront }),
         },
         body,
         cookies: this.cookies,
@@ -182,7 +178,7 @@ export class AuthenticationSession {
         continue;
       }
 
-      if (!payload) throw new Error(i18n.t('errors.auth.emptyBody', { status }));
+      if (!payload) throw new Error(i18n.t('errors.auth.emptyBody', details));
       if (!dict) throw new Error(i18n.t('errors.auth.invalidResponse', { status }));
       if (status !== 200) {
         throw new Error(failureMessage || i18n.t('errors.auth.invalidResponse', { status }));

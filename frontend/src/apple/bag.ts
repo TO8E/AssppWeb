@@ -3,12 +3,11 @@ import { parsePlist } from './plist';
 
 export interface BagOutput {
   authURL: string;
-  storeFront?: string;
   entDownloadURL?: string;
 }
 
 export const defaultAuthURL =
-  'https://auth.itunes.apple.com/auth/v1/native/fast';
+  'https://buy.itunes.apple.com/WebObjects/MZFinance.woa/wa/authenticate/';
 
 const legacyAuthPath = '/WebObjects/MZFinance.woa/wa/authenticate';
 const legacyAuthHostPattern = /^(?:buy|p\d+-buy)\.itunes\.apple\.com$/;
@@ -40,10 +39,9 @@ export function normalizeAuthURL(rawURL: string): string {
 // Fetches the bag via the backend proxy.
 // The backend fetches it using Node.js native HTTPS.
 // The bag response is public data (Apple service URLs, no credentials).
-export async function fetchBag(deviceId: string, purpose: 'login' | 'store' = 'store'): Promise<BagOutput> {
+export async function fetchBag(deviceId: string): Promise<BagOutput> {
   try {
     const params = new URLSearchParams({ guid: deviceId });
-    if (purpose === 'login') params.set('purpose', 'login');
     const resp = await fetch(`/api/bag?${params}`, {
       headers: authHeaders(),
       signal: AbortSignal.timeout(30_000),
@@ -73,10 +71,8 @@ export async function fetchBag(deviceId: string, purpose: 'login' | 'store' = 's
     }
 
     const entDownloadURL = dict.volumeStoreDownloadProduct ?? urlBag?.volumeStoreDownloadProduct;
-    const storeFront = purpose === 'login' && resp.headers.get('X-Set-Apple-Store-Front');
     return {
       authURL: authURL ? normalizeAuthURL(authURL) : defaultAuthURL,
-      ...(storeFront && { storeFront }),
       ...(typeof entDownloadURL === 'string' ? { entDownloadURL } : {}),
     };
   } catch (error) {

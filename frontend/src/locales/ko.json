@@ -485,7 +485,7 @@
       "invalidResponse": "Apple 로그인 응답을 읽을 수 없습니다(HTTP {{status}}).",
       "deviceVerification": "App Store에 로그인하려면 Apple의 기기 인증이 필요합니다. 현재 웹 버전에서는 이 단계를 완료할 수 없습니다.",
       "invalidCode": "인증 코드가 올바르지 않습니다.",
-      "emptyBody": "인증 실패: 서버가 빈 본문과 함께 HTTP {{status}}를 반환했습니다",
+      "emptyBody": "Apple 로그인 서버 {{endpoint}}에서 빈 응답을 반환했습니다(HTTP {{statuses}}).",
       "missingAccountInfo": "응답에 accountInfo가 없습니다",
       "missingAddress": "응답에 address가 없습니다",
       "unknownReason": "알 수 없는 이유로 인증에 실패했습니다"

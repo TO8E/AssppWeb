@@ -62,7 +62,7 @@ describe("apple/bag", () => {
     );
   });
 
-  it('requests the login bag and preserves its native route', async () => {
+  it('requests the standard bag and preserves an advertised native route', async () => {
     const xml = buildPlist({
       authenticateAccount: "https://auth.itunes.apple.com/auth/v1/native",
     });
@@ -71,10 +71,9 @@ describe("apple/bag", () => {
       vi.fn().mockResolvedValue(new Response(xml)),
     );
 
-    const result = await fetchBag('aabbccddeeff', 'login');
-    expect(fetch).toHaveBeenCalledWith('/api/bag?guid=aabbccddeeff&purpose=login', expect.any(Object));
+    const result = await fetchBag('aabbccddeeff');
+    expect(fetch).toHaveBeenCalledWith('/api/bag?guid=aabbccddeeff', expect.any(Object));
     expect(result.authURL).toBe('https://auth.itunes.apple.com/auth/v1/native');
-    expect(result.storeFront).toBeUndefined();
   });
 
   it("falls back when authenticateAccount is missing", async () => {
@@ -93,7 +92,7 @@ describe("apple/bag", () => {
 
     const result = await fetchBag("aabbccddeeff");
 
-    expect(result.authURL).toBe('https://auth.itunes.apple.com/auth/v1/native/fast');
+    expect(result.authURL).toBe('https://buy.itunes.apple.com/WebObjects/MZFinance.woa/wa/authenticate/');
   });
 
   it("falls back when bag proxy returns non-OK", async () => {

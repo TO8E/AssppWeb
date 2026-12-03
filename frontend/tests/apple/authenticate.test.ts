@@ -246,12 +246,13 @@ describe("apple/authenticate", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it.each(['/auth/v1/native', '/auth/v1/native/fast'])('uses the bag path %s for both login steps', async (path) => {
+  it('uses the Configurator bag for first login and keeps the challenge for the code', async () => {
     const device = 'aabbccddeeff';
+    const endpoint = 'https://buy.itunes.apple.com/WebObjects/MZFinance.woa/wa/authenticate';
     const bag = await vi.importActual<typeof import('../../src/apple/bag')>('../../src/apple/bag');
     vi.mocked(fetchBag).mockImplementationOnce(bag.fetchBag);
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(buildPlist({
-      authenticateAccount: 'https://auth.itunes.apple.com' + path + '?region=us',
+      urlBag: { authenticateAccount: endpoint },
     }), { headers: { 'X-Set-Apple-Store-Front': '143465-2,8' } })));
     vi.mocked(appleRequest).mockResolvedValueOnce(response(200, {
       headers: { 'x-set-apple-store-front': '143441-1,29' },
@@ -263,31 +264,27 @@ describe("apple/authenticate", () => {
       passwordToken: 'token', storeFront: '143441-1,29', store: '143441',
     });
     expect(vi.mocked(appleRequest).mock.calls.map(([req]) => req.headers?.['X-Apple-Store-Front']))
-      .toEqual(['143465-2,8', '143441-1,29']);
-    expect(fetchBag).toHaveBeenCalledExactlyOnceWith(device, 'login');
+      .toEqual([undefined, '143441-1,29']);
+    expect(fetchBag).toHaveBeenCalledExactlyOnceWith(device);
+    expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/bag?guid=' + device, expect.any(Object));
     for (const [request] of vi.mocked(appleRequest).mock.calls) {
-      expect(request.host).toBe('auth.itunes.apple.com');
-      expect(request.path).toBe(path + '?region=us&guid=' + device);
-      expect(request.headers?.['User-Agent']).toBe('AssppWeb/0.0.1');
+      expect('https://' + request.host + request.path).toBe(endpoint + '/?guid=' + device);
+      expect(request.headers).not.toHaveProperty('User-Agent');
     }
   });
 
-  it('does not save the public bag region as the account region', async () => {
-    vi.mocked(fetchBag).mockResolvedValueOnce({
-      authURL: 'https://auth.itunes.apple.com/auth/v1/native/fast',
-      storeFront: '143465-2,8',
+  it('reports the failing Apple endpoint and status chain without the query string', async () => {
+    const endpoint = 'p7-buy.itunes.apple.com/WebObjects/MZFinance.woa/wa/authenticate';
+    vi.mocked(appleRequest)
+      .mockResolvedValueOnce(response(302, { headers: { location: 'https://' + endpoint + '?route=private' } }))
+      .mockResolvedValueOnce(response(400));
+    await expect(authenticate('user', 'pw')).rejects.toMatchObject({
+      message: i18n.t('errors.auth.emptyBody', { endpoint, statuses: '302 → 400' }),
     });
-    const account = await authenticate('user', 'pw', undefined, undefined, 'aabbccddeeff');
-    expect(vi.mocked(appleRequest).mock.calls[0][0].headers?.['X-Apple-Store-Front']).toBe('143465-2,8');
-    expect(account.store).toBe('');
-    expect(account.storeFront).toBeUndefined();
+    expect(appleRequest).toHaveBeenCalledTimes(2);
   });
 
-  it('uses the saved account storefront for reauthentication even when the bag suggests a different one', async () => {
-    vi.mocked(fetchBag).mockResolvedValueOnce({
-      authURL: 'https://auth.itunes.apple.com/auth/v1/native/fast',
-      storeFront: '143465-2,8',
-    });
+  it('uses the saved account storefront for reauthentication', async () => {
     const session = new AuthenticationSession('user', 'pw', 'aabbccddeeff', [], '143441-1,29');
     await expect(session.authenticate()).resolves.toMatchObject({ store: '143441', storeFront: '143441-1,29' });
     expect(vi.mocked(appleRequest).mock.calls[0][0].headers?.['X-Apple-Store-Front']).toBe('143441-1,29');

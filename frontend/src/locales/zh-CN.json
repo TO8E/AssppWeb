@@ -485,7 +485,7 @@
       "invalidResponse": "Apple 返回了无法识别的登录响应（HTTP {{status}}）。",
       "deviceVerification": "Apple 要求验证设备才能登录 App Store。当前网页版无法完成这一步。",
       "invalidCode": "验证码不正确，请重新输入。",
-      "emptyBody": "认证失败：服务器返回 HTTP {{status}} 且响应体为空",
+      "emptyBody": "Apple 登录接口 {{endpoint}} 返回了空响应。HTTP {{statuses}}",
       "missingAccountInfo": "响应中缺少 accountInfo",
       "missingAddress": "响应中缺少 address",
       "unknownReason": "未知原因导致认证失败"

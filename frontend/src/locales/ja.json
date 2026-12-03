@@ -485,7 +485,7 @@
       "invalidResponse": "Apple から予期しないサインイン応答が返されました（HTTP {{status}}）。",
       "deviceVerification": "App Store にサインインするには、Apple によるデバイスの確認が必要です。現在の Web 版ではこの手順を完了できません。",
       "invalidCode": "確認コードが正しくありません。",
-      "emptyBody": "認証失敗: サーバーが空のボディでHTTP {{status}}を返しました",
+      "emptyBody": "Apple のログイン先 {{endpoint}} から空の応答が返されました（HTTP {{statuses}}）。",
       "missingAccountInfo": "レスポンスに accountInfo がありません",
       "missingAddress": "レスポンスに address がありません",
       "unknownReason": "不明な理由により認証に失敗しました"

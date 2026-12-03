@@ -485,7 +485,7 @@
       "invalidResponse": "Неожиданный ответ Apple при входе (HTTP {{status}}).",
       "deviceVerification": "Для входа в App Store Apple требует подтвердить устройство. Текущая веб-версия не поддерживает этот этап.",
       "invalidCode": "Неверный код подтверждения.",
-      "emptyBody": "Ошибка аутентификации: сервер вернул HTTP {{status}} с пустым телом",
+      "emptyBody": "Сервер входа Apple {{endpoint}} вернул пустой ответ (HTTP {{statuses}}).",
       "missingAccountInfo": "В ответе отсутствует accountInfo",
       "missingAddress": "В ответе отсутствует address",
       "unknownReason": "Аутентификация не удалась по неизвестной причине"
