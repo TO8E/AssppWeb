@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildPlist, parsePlist } from "../../src/apple/plist";
 import { authenticate, AuthenticationSession } from "../../src/apple/authenticate";
 import { appleRequest } from "../../src/apple/request";
-import type { AppleResponse } from "../../src/apple/request";
 import { fetchBag } from "../../src/apple/bag";
 import { prepareSigner, signAction } from "../../src/apple/sap/client";
+import type { AppleResponse } from '../../src/apple/request';
 
 vi.mock("../../src/apple/sap/client", () => ({
   prepareSigner: vi.fn(),
@@ -198,8 +198,8 @@ describe("apple/authenticate", () => {
 
   it('stops after three transient responses, 10 and 20 seconds apart', async () => {
     vi.useFakeTimers();
-    vi.mocked(appleRequest).mockResolvedValue(response(204));
-    const failure = expect(authenticate('user', 'pw')).rejects.toThrow(/204/);
+    vi.mocked(appleRequest).mockResolvedValueOnce(response(404)).mockResolvedValue(response(204));
+    const failure = expect(authenticate('user', 'pw')).rejects.toThrow(/404 → 204 → 204/);
     await vi.advanceTimersByTimeAsync(9999);
     expect(appleRequest).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(20_000);
@@ -207,6 +207,38 @@ describe("apple/authenticate", () => {
     await vi.advanceTimersByTimeAsync(1);
     await failure;
     expect(appleRequest).toHaveBeenCalledTimes(3);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('submits both login steps to the native route selected for this client', async () => {
+    const device = 'aabbccddeeff';
+    vi.mocked(fetchBag).mockResolvedValueOnce({ authURL: 'https://auth.itunes.apple.com/auth/v1/native?region=us' });
+    vi.mocked(appleRequest).mockResolvedValueOnce(response(200, {
+      body: buildPlist({ failureType: '', customerMessage: 'MZFinance.BadLogin.Configurator_message' }),
+    }));
+    const session = new AuthenticationSession('test@example.com', 'password', device);
+    await expect(session.authenticate()).rejects.toMatchObject({ codeRequired: true });
+    await expect(session.authenticate('123456')).resolves.toMatchObject({ passwordToken: 'token' });
+    expect(fetchBag).toHaveBeenCalledExactlyOnceWith(device, 'login');
+    for (const [request] of vi.mocked(appleRequest).mock.calls) {
+      expect(request.host).toBe('auth.itunes.apple.com');
+      expect(request.path).toBe('/auth/v1/native?region=us&guid=' + device);
+      expect(request.headers?.['User-Agent']).toBe('AssppWeb/0.0.1');
+    }
+  });
+
+  it.each([
+    response(204, { headers: { 'x-apple-amd-action': 'verify' } }),
+    response(302, { headers: { 'x-apple-amd-action': 'verify', location: 'https://auth.itunes.apple.com/auth/v1/native' } }),
+    response(404, { body: buildPlist({ failureType: '1008' }) }),
+  ])('stops before retrying, redirecting or asking for an OTP on a device challenge (HTTP $status)', async (result) => {
+    vi.useFakeTimers();
+    vi.mocked(appleRequest).mockResolvedValueOnce(result);
+    const session = new AuthenticationSession('user', 'password', 'aabbccddeeff');
+    const progress = vi.fn();
+    await expect(session.authenticate(undefined, progress)).rejects.toMatchObject({ name: 'AuthenticationError', codeRequired: false });
+    expect(progress).not.toHaveBeenCalledWith(expect.objectContaining({ phase: 'retry' }));
+    expect(appleRequest).toHaveBeenCalledTimes(1);
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -238,8 +270,8 @@ describe("apple/authenticate", () => {
     expect(appleRequest).toHaveBeenCalledTimes(2);
   });
 
-  it('rejects a redirect to an unapproved host before sending a second request', async () => {
-    vi.mocked(appleRequest).mockResolvedValueOnce(response(302, { headers: { location: 'https://example.com/' } }));
+  it.each(['https://example.com/', 'https://auth.itunes.apple.com/unrelated'])('rejects redirect %s before sending a second request', async (location) => {
+    vi.mocked(appleRequest).mockResolvedValueOnce(response(302, { headers: { location } }));
     await expect(authenticate('user', 'pw')).rejects.toThrow();
     expect(appleRequest).toHaveBeenCalledTimes(1);
   });

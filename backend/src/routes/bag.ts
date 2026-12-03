@@ -23,7 +23,10 @@ router.get("/bag", async (req: Request, res: Response) => {
     return;
   }
 
-  const url = `https://init.itunes.apple.com/bag.xml?guid=${encodeURIComponent(guid)}`;
+  const login = req.query.purpose === 'login';
+  const url = new URL('https://init.itunes.apple.com/bag.xml');
+  if (login) url.searchParams.set('ix', '6');
+  url.searchParams.set('guid', guid);
 
   try {
     const body = await new Promise<string>((resolve, reject) => {
@@ -31,7 +34,7 @@ router.get("/bag", async (req: Request, res: Response) => {
         url,
         {
           headers: {
-            "User-Agent": userAgent,
+            'User-Agent': login ? 'AssppWeb/0.0.1' : userAgent,
             Accept: "application/xml",
           },
           timeout: BAG_TIMEOUT_MS,

@@ -16,7 +16,10 @@ describe("Bag Route", () => {
     vi.restoreAllMocks();
   });
 
-  it("sends Configurator headers when fetching bag", async () => {
+  it.each([
+    { purpose: '', agent: 'Configurator/2.17', ix: null },
+    { purpose: '&purpose=login', agent: 'AssppWeb/0.0.1', ix: '6' },
+  ])('requests the Apple bag for "$purpose"', async ({ purpose, agent, ix }) => {
     const getSpy = vi
       .spyOn(https, "get")
       .mockImplementation((url: any, options: any, cb: any) => {
@@ -34,14 +37,18 @@ describe("Bag Route", () => {
       });
 
     const app = createApp();
-    const res = await request(app).get("/api/bag?guid=aabbccddeeff");
+    const res = await request(app).get('/api/bag?guid=aabbccddeeff' + purpose);
 
     expect(res.status).toBe(200);
     expect(res.text).toContain("<plist");
     expect(getSpy).toHaveBeenCalledTimes(1);
 
-    const [, options] = getSpy.mock.calls[0];
-    expect(options.headers["User-Agent"]).toContain("Configurator/2.17");
+    const [target, options] = getSpy.mock.calls[0];
+    const url = new URL(String(target));
+    expect(url.origin + url.pathname).toBe('https://init.itunes.apple.com/bag.xml');
+    expect(url.searchParams.get('guid')).toBe('aabbccddeeff');
+    expect(url.searchParams.get('ix')).toBe(ix);
+    expect(options.headers['User-Agent']).toContain(agent);
     expect(options.headers.Accept).toBe("application/xml");
   });
 

@@ -15,7 +15,8 @@ const legacyAuthHostPattern = /^(?:buy|p\d+-buy)\.itunes\.apple\.com$/;
 
 // Both initial URLs and redirect targets can contain the bare legacy path.
 // The bare legacy path can return a 301 without Location (ipatool PR #609).
-// Native auth still requires the /fast/ sub-path and its trailing slash.
+// Preserve the native route Apple selected. Only the explicit fast route
+// needs its historical trailing slash.
 export function normalizeAuthURL(rawURL: string): string {
   let url: URL;
   try {
@@ -35,23 +36,21 @@ export function normalizeAuthURL(rawURL: string): string {
     url.pathname = `${legacyAuthPath}/`;
     return url.toString();
   }
-  if (url.hostname !== NATIVE_AUTH_HOST) {
-    return rawURL;
+  if (url.hostname === NATIVE_AUTH_HOST && url.pathname === '/auth/v1/native/fast') {
+    url.pathname = '/auth/v1/native/fast/';
+    return url.toString();
   }
-  let path = url.pathname.replace(/\/+$/, '');
-  if (!path.endsWith('/fast')) {
-    path += '/fast';
-  }
-  url.pathname = `${path}/`;
-  return url.toString();
+  return rawURL;
 }
 
 // Fetches the bag via the backend proxy.
 // The backend fetches it using Node.js native HTTPS.
 // The bag response is public data (Apple service URLs, no credentials).
-export async function fetchBag(deviceId: string): Promise<BagOutput> {
+export async function fetchBag(deviceId: string, purpose: 'login' | 'store' = 'store'): Promise<BagOutput> {
   try {
-    const resp = await fetch(`/api/bag?guid=${encodeURIComponent(deviceId)}`, {
+    const params = new URLSearchParams({ guid: deviceId });
+    if (purpose === 'login') params.set('purpose', 'login');
+    const resp = await fetch(`/api/bag?${params}`, {
       headers: authHeaders(),
       signal: AbortSignal.timeout(30_000),
     });

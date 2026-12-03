@@ -220,6 +220,21 @@ describe('privacy mode display coverage', () => {
     expect(mocks.authenticate.mock.calls[2][4]).not.toBe(firstSession);
   });
 
+  it('discards a verification code when Apple requires device verification', async () => {
+    const otp = new AuthenticationError('Verification code required', true);
+    mocks.authenticate.mockRejectedValueOnce(otp)
+      .mockRejectedValueOnce(new AuthenticationError('Device verification required'))
+      .mockRejectedValueOnce(otp);
+    wrap(<Routes><Route path="/accounts/:email" element={<AccountDetail />} /></Routes>, '/accounts/' + account.email);
+    fireEvent.click(await screen.findByRole('button', { name: zhCN.accounts.detail.reauth }));
+    fireEvent.change(await screen.findByLabelText(zhCN.accounts.detail.code), { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: zhCN.accounts.detail.verify }));
+    await waitFor(() => expect(screen.queryByLabelText(zhCN.accounts.detail.code)).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: zhCN.accounts.detail.reauth }));
+    expect(await screen.findByLabelText(zhCN.accounts.detail.code)).toHaveValue('');
+    expect(mocks.authenticate.mock.calls[2][4]).not.toBe(mocks.authenticate.mock.calls[0][4]);
+  });
+
   it('hides existing notification contents immediately when enabled', () => {
     useToastStore.setState({ toasts: [{ id: '1', type: 'error', title: account.email, message: 'draft-user@private.test secret-otp-123456' }] });
     const { container } = wrap(<ToastContainer />);

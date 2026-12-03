@@ -81,7 +81,7 @@ The server is a blind TCP proxy. It NEVER sees Apple credentials.
 - Historical store metadata's `releaseDate` is the app's original release date, not the requested version's publication date. `VersionMetadata` intentionally contains only the display version. Resolve visible pages sequentially and cache only public version labels, scoped to app and storefront; never persist account credentials in the metadata cache.
 - Version labels expire 30 days after fetching, without renewal on cache hits, and are capped at 1,000 entries. Clean expired storage at startup, on visibility return, hourly while open, and on cache access. Check in-memory labels before reuse too. Cache cleanup must only target the version metadata keys, never account databases or unrelated settings.
 - Automatic version-number lookup is persisted in `asspp-settings` as `autoFetchVersionNumbers` and defaults to false, including older settings. Manual mode shows all version IDs without pagination and only queries explicitly selected rows. Automatic mode uses pages of 20 with a 350 ms paging delay. Both modes reuse valid cached labels and serialize requests; changing modes or leaving the page cancels pending work.
-- For two-step login, keep one browser authentication session through code verification, including its redirect URL, cookies, full storefront and pod. Normalize initial and redirected Apple login URLs. Login handles transient HTTP 204, 404, 429 and 5xx responses with at most two delayed retries per submission, honoring Retry-After.
+- For two-step login, keep one browser authentication session through code verification, including its redirect URL, cookies, full storefront and pod. Honor Apple’s native login path on initial requests and redirects. A device-verification response stops the submission before any redirect or retry. Login handles transient HTTP 204, 404, 429 and 5xx responses with at most two delayed retries per submission, honoring Retry-After.
 - SAP progress UI uses the shared `SapStatus` component. Do not place it inside a fixed action-button grid.
 - Keep mocked test coverage distinct from actual browser authentication, downloaded IPA, and device-install validation.
 
@@ -141,7 +141,7 @@ The Wisp server validates target hosts via `hostname_whitelist` in `backend/src/
 
 ## Bag Proxy (Backend)
 
-The backend proxies the bag endpoint via `GET /api/bag?guid=<deviceId>` using Node.js native HTTPS. It sends Configurator-compatible request headers (`User-Agent`, `Accept: application/xml`). The bag response is public data (Apple service URLs) — no credentials are involved. See `backend/src/routes/bag.ts`.
+The backend proxies the bag endpoint via `GET /api/bag?guid=<deviceId>` using Node.js native HTTPS. Store lookups use the Configurator-compatible headers. For sign-in, `purpose=login` requests Apple’s `ix=6` bag with the same AssppWeb user agent as the browser login request. The bag response is public data (Apple service URLs) — no credentials are involved. See `backend/src/routes/bag.ts`.
 
 ## Backend
 
@@ -164,7 +164,7 @@ The backend proxies the bag endpoint via `GET /api/bag?guid=<deviceId>` using No
 - IndexedDB for credential storage (via `idb`)
 - `libcurl.js` (WASM) for browser-side TLS 1.3 via Mbed TLS — connects through Wisp protocol
 - `appleRequest()` in `frontend/src/apple/request.ts` wraps `libcurl.fetch` for all Apple API calls and forces HTTP/1.1 (`_libcurl_http_version: 1.1`)
-- Bag endpoint (`frontend/src/apple/bag.ts`) uses backend proxy (`/api/bag`) and falls back to `https://buy.itunes.apple.com/WebObjects/MZFinance.woa/wa/authenticate` when `authenticateAccount` is missing or bag fetch fails
+- Bag endpoint (`frontend/src/apple/bag.ts`) uses backend proxy (`/api/bag`) and falls back to `https://auth.itunes.apple.com/auth/v1/native/fast/` when `authenticateAccount` is missing or bag fetch fails
 - Authentication (`frontend/src/apple/authenticate.ts`) resolves bag endpoint, then sets `guid` via URL query manipulation to avoid duplicate/malformed query parameters
 - Plist build/parse (`frontend/src/apple/plist.ts`) uses native XML builder and browser-native `DOMParser`
 - Cookie helper (`frontend/src/apple/cookies.ts`) — `extractAndMergeCookies(rawHeaders, existingCookies)` replaces the repeated extract-and-merge pattern across all Apple protocol files

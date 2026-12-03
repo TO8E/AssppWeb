@@ -81,6 +81,7 @@ function AccountDetailPage({ email, accountId }: { email?: string; accountId?: s
       return;
     }
 
+    if (!needsCode) setReauthCode('');
     setReauthing(true);
 
     try {

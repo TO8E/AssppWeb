@@ -62,7 +62,7 @@ describe("apple/bag", () => {
     );
   });
 
-  it("normalizes a native auth endpoint at the plist root to the /fast/ path", async () => {
+  it('requests the login bag and preserves its native route', async () => {
     const xml = buildPlist({
       authenticateAccount: "https://auth.itunes.apple.com/auth/v1/native",
     });
@@ -74,11 +74,9 @@ describe("apple/bag", () => {
       }),
     );
 
-    const result = await fetchBag("aabbccddeeff");
-
-    expect(result.authURL).toBe(
-      "https://auth.itunes.apple.com/auth/v1/native/fast/",
-    );
+    const result = await fetchBag('aabbccddeeff', 'login');
+    expect(fetch).toHaveBeenCalledWith('/api/bag?guid=aabbccddeeff&purpose=login', expect.any(Object));
+    expect(result.authURL).toBe('https://auth.itunes.apple.com/auth/v1/native');
   });
 
   it("falls back when authenticateAccount is missing", async () => {
@@ -117,10 +115,9 @@ describe("apple/bag", () => {
   });
 
   describe("normalizeAuthURL", () => {
-    it("appends /fast/ to a bare native auth endpoint", () => {
-      expect(
-        normalizeAuthURL("https://auth.itunes.apple.com/auth/v1/native"),
-      ).toBe("https://auth.itunes.apple.com/auth/v1/native/fast/");
+    it.each(['/auth/v1/native', '/auth/v1/native/?routing=a%2Fb'])('preserves native route %s', (path) => {
+      const url = 'https://auth.itunes.apple.com' + path;
+      expect(normalizeAuthURL(url)).toBe(url);
     });
 
     it("adds the trailing slash when /fast is already present", () => {

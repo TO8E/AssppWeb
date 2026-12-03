@@ -37,6 +37,7 @@ export default function AddAccountForm() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (!needsCode) setCode('');
     setLoading(true);
 
     try {

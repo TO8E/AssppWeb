@@ -48,8 +48,11 @@ function waitForRetry(delay: number, signal?: AbortSignal): Promise<void> {
 
 function loginEndpoint(location: string, base?: URL): URL {
   const url = new URL(location, base);
-  if (url.protocol !== 'https:' || url.username || url.password || url.port ||
-      !/^(?:auth|buy|p\d+-buy)\.itunes\.apple\.com$/.test(url.hostname)) {
+  const validPath = url.hostname === 'auth.itunes.apple.com'
+    ? /^\/auth\/v1\/native(?:\/fast)?\/?$/.test(url.pathname)
+    : /^(?:buy|p\d+-buy)\.itunes\.apple\.com$/.test(url.hostname) &&
+      /^\/WebObjects\/MZFinance\.woa\/wa\/authenticate\/?$/.test(url.pathname);
+  if (!validPath || url.protocol !== 'https:' || url.username || url.password || url.port || url.hash) {
     throw new Error(i18n.t('errors.auth.redirectLocation'));
   }
   return new URL(normalizeAuthURL(url.href));
@@ -76,7 +79,7 @@ export class AuthenticationSession {
     signal?: AbortSignal,
   ): Promise<Account> {
     if (!this.endpoint) {
-      const bag = await fetchBag(this.deviceId);
+      const bag = await fetchBag(this.deviceId, 'login');
       this.endpoint = loginEndpoint(bag.authURL);
       this.endpoint.searchParams.set('guid', this.deviceId);
     }
@@ -90,7 +93,7 @@ export class AuthenticationSession {
       why: 'signIn',
     });
 
-    let retries = 0;
+    const transientStatuses: number[] = [];
     let redirects = 0;
     let retriedStoreFailure = false;
     for (;;) {
@@ -105,6 +108,7 @@ export class AuthenticationSession {
         host: this.endpoint.hostname,
         path: this.endpoint.pathname + this.endpoint.search,
         headers: {
+          'User-Agent': 'AssppWeb/0.0.1',
           'Content-Type': 'application/x-apple-plist',
           'X-Apple-ActionSignature': base64(signature),
         },
@@ -117,6 +121,9 @@ export class AuthenticationSession {
       this.pod = response.headers.pod || this.pod;
 
       const { status, headers } = response;
+      if (headers['x-apple-amd-action']?.trim()) {
+        throw new AuthenticationError(i18n.t('errors.auth.deviceVerification'));
+      }
       if ([301, 302, 303, 307, 308].includes(status)) {
         if (!headers.location || redirects >= 3) {
           throw new Error(i18n.t('errors.auth.redirectLocation'));
@@ -126,30 +133,40 @@ export class AuthenticationSession {
         continue;
       }
 
-      if ([204, 404, 429].includes(status) || (status >= 500 && status < 600)) {
+      const transient = [204, 404, 429].includes(status) || (status >= 500 && status < 600);
+      const payload = response.body.trim();
+      let dict: Record<string, any> | undefined;
+      if (payload) {
+        try {
+          dict = parsePlist(payload);
+        } catch {
+          if (!transient) throw new Error(i18n.t('errors.auth.invalidResponse', { status }));
+        }
+      }
+      const failureMessage = dict?.dialog?.explanation ?? dict?.customerMessage;
+      if (dict?.failureType === '1008') {
+        throw new AuthenticationError(failureMessage || i18n.t('errors.auth.deviceVerification'));
+      }
+      if (transient && !dict?.failureType && !failureMessage) {
+        const attempt = transientStatuses.push(status);
         const requested = retryAfterMs(headers['retry-after']);
         if (requested !== undefined && requested > 30_000) {
           throw new Error(i18n.t('errors.auth.retryLater', { status, seconds: Math.ceil(requested / 1000) }));
         }
-        if (retries === retryDelays.length) {
-          throw new Error(i18n.t('errors.auth.transientFailure', { status }));
+        if (attempt > retryDelays.length) {
+          throw new Error(i18n.t('errors.auth.transientFailure', {
+            endpoint: this.endpoint.hostname + this.endpoint.pathname,
+            statuses: transientStatuses.join(' → '),
+          }));
         }
-        const delay = requested === undefined ? retryDelays[retries] : Math.max(1000, requested);
-        retries++;
+        const delay = requested === undefined ? retryDelays[attempt - 1] : Math.max(1000, requested);
         onProgress?.({ phase: 'retry', status, seconds: Math.ceil(delay / 1000) });
         await waitForRetry(delay, signal);
         continue;
       }
 
-      if (!response.body.trim()) throw new Error(i18n.t('errors.auth.emptyBody', { status }));
-
-      let dict: Record<string, any>;
-      try {
-        dict = parsePlist(response.body);
-      } catch {
-        throw new Error(i18n.t('errors.auth.invalidResponse', { status }));
-      }
-      const failureMessage = dict.dialog?.explanation ?? dict.customerMessage;
+      if (!payload) throw new Error(i18n.t('errors.auth.emptyBody', { status }));
+      if (!dict) throw new Error(i18n.t('errors.auth.invalidResponse', { status }));
       if (status !== 200) {
         throw new Error(failureMessage || i18n.t('errors.auth.invalidResponse', { status }));
       }

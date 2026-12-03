@@ -24,7 +24,7 @@ export function useAccountLogin() {
       return account;
     } catch (error) {
       controller.signal.throwIfAborted();
-      if (error instanceof AuthenticationError && error.codeRequired) setChallenge(session);
+      if (error instanceof AuthenticationError) setChallenge(error.codeRequired ? session : undefined);
       throw error;
     } finally {
       if (active.current === controller) {
