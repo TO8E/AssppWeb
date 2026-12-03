@@ -4,6 +4,7 @@ import { authenticate, AuthenticationSession } from "../../src/apple/authenticat
 import { appleRequest } from "../../src/apple/request";
 import { fetchBag } from "../../src/apple/bag";
 import { prepareSigner, signAction } from "../../src/apple/sap/client";
+import i18n from '../../src/i18n';
 import type { AppleResponse } from '../../src/apple/request';
 
 vi.mock("../../src/apple/sap/client", () => ({
@@ -144,7 +145,7 @@ describe("apple/authenticate", () => {
     expect(initialURL.searchParams.getAll('guid')).toEqual(['aabbccddeeff']);
     expect(initialURL.searchParams.get('foo')).toBe('1');
     expect(redirected.host).toBe('p7-buy.itunes.apple.com');
-    expect(redirected.path).toBe('/WebObjects/MZFinance.woa/wa/authenticate/?Pod=7&PRH=7');
+    expect(redirected.path).toBe(redirectPath);
     expect(redirected.method).toBe('POST');
     expect(redirected.body).toBe(initial.body);
     expect(redirected.body).toContain('password123456');
@@ -194,6 +195,37 @@ describe("apple/authenticate", () => {
       expect(parsePlist(request.body!)).toMatchObject({ attempt: '2', password: 'password123456' });
       expect(new TextDecoder().decode(vi.mocked(signAction).mock.calls[i][0])).toBe(request.body);
     }
+  });
+
+  it('follows Apple’s relative Location exactly after a 404, including a removed slash and encoded query', async () => {
+    vi.useFakeTimers();
+    const initial = 'https://auth.itunes.apple.com/auth/v1/native/fast/';
+    const redirectedPath = '/auth/v1/native/fast?route=a%2Fb%2B1';
+    vi.mocked(fetchBag).mockResolvedValue({ authURL: initial });
+    vi.mocked(appleRequest).mockResolvedValueOnce(response(404)).mockImplementation(async (request) => {
+      if (request.path === redirectedPath) {
+        return response(200, { body: buildPlist({ failureType: '', customerMessage: 'MZFinance.BadLogin.Configurator_message' }) });
+      }
+      return response(302, {
+        headers: { location: '../fast?route=a%2Fb%2B1' },
+        rawHeaders: [['Set-Cookie', 'route=1; Path=/; Secure']],
+      });
+    });
+
+    await Promise.all([
+      expect(authenticate('test@example.com', 'password', undefined, undefined, 'aabbccddeeff'))
+        .rejects.toMatchObject({ codeRequired: true }),
+      vi.runAllTimersAsync(),
+    ]);
+    const requests = vi.mocked(appleRequest).mock.calls.map(([request]) => request);
+    expect(requests.map(({ path }) => path)).toEqual([
+      '/auth/v1/native/fast/?guid=aabbccddeeff',
+      '/auth/v1/native/fast/?guid=aabbccddeeff',
+      redirectedPath,
+    ]);
+    expect(requests[2].cookies).toContainEqual(expect.objectContaining({ name: 'route', value: '1' }));
+    expect(requests[2].body).toBe(requests[0].body);
+    expect(signAction).toHaveBeenCalledTimes(3);
   });
 
   it('stops after three transient responses, 10 and 20 seconds apart', async () => {
@@ -270,10 +302,51 @@ describe("apple/authenticate", () => {
     expect(appleRequest).toHaveBeenCalledTimes(2);
   });
 
-  it.each(['https://example.com/', 'https://auth.itunes.apple.com/unrelated'])('rejects redirect %s before sending a second request', async (location) => {
+  it.each([undefined, '  '])('reports a missing Location (%s) after a 404 without sending another request', async (location) => {
+    vi.useFakeTimers();
+    const endpoint = 'auth.itunes.apple.com/auth/v1/native/fast/';
+    vi.mocked(fetchBag).mockResolvedValueOnce({ authURL: 'https://' + endpoint + '?routing=private-value' });
+    const headers: Record<string, string> = location === undefined ? {} : { location };
+    vi.mocked(appleRequest).mockResolvedValueOnce(response(404)).mockResolvedValueOnce(response(301, { headers }));
+    await Promise.all([
+      expect(authenticate('user', 'password', undefined, undefined, 'aabbccddeeff')).rejects.toMatchObject({
+        message: i18n.t('errors.auth.redirectMissing', { endpoint, statuses: '404 → 301' }),
+      }),
+      vi.runAllTimersAsync(),
+    ]);
+    expect(appleRequest).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each([
+    'https://example.com/',
+    'https://auth.itunes.apple.com/unrelated?private=value',
+    'https://user:password@auth.itunes.apple.com/auth/v1/native',
+    'https://[',
+  ])('rejects invalid redirect %# without disclosing its URL or resending credentials', async (location) => {
+    const endpoint = 'auth.itunes.apple.com/auth/v1/native';
+    vi.mocked(fetchBag).mockResolvedValueOnce({ authURL: 'https://' + endpoint + '?routing=private' });
     vi.mocked(appleRequest).mockResolvedValueOnce(response(302, { headers: { location } }));
-    await expect(authenticate('user', 'pw')).rejects.toThrow();
+    await expect(authenticate('user', 'pw')).rejects.toMatchObject({
+      message: i18n.t('errors.auth.redirectRejected', { endpoint, statuses: '302' }),
+    });
     expect(appleRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports the redirect limit with the HTTP sequence and omits query parameters', async () => {
+    const endpoint = 'auth.itunes.apple.com/auth/v1/native';
+    vi.mocked(fetchBag).mockResolvedValueOnce({ authURL: 'https://' + endpoint });
+    vi.mocked(appleRequest).mockResolvedValue(response(307, { headers: { location: '?routing=private' } }));
+    await expect(authenticate('user', 'pw')).rejects.toMatchObject({
+      message: i18n.t('errors.auth.redirectLimit', { endpoint, statuses: '307 → 307 → 307 → 307', limit: 3 }),
+    });
+    expect(appleRequest).toHaveBeenCalledTimes(4);
+  });
+
+  it('rejects an invalid initial bag URL before sending credentials', async () => {
+    vi.mocked(fetchBag).mockResolvedValueOnce({ authURL: 'https://[' });
+    await expect(authenticate('user', 'pw')).rejects.toMatchObject({ message: i18n.t('errors.auth.invalidEndpoint') });
+    expect(appleRequest).not.toHaveBeenCalled();
   });
 
   it('does not submit the code again after leaving the page during a retry wait', async () => {

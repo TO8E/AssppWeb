@@ -13,10 +13,8 @@ const NATIVE_AUTH_HOST = 'auth.itunes.apple.com';
 const legacyAuthPath = '/WebObjects/MZFinance.woa/wa/authenticate';
 const legacyAuthHostPattern = /^(?:buy|p\d+-buy)\.itunes\.apple\.com$/;
 
-// Both initial URLs and redirect targets can contain the bare legacy path.
-// The bare legacy path can return a 301 without Location (ipatool PR #609).
-// Preserve the native route Apple selected. Only the explicit fast route
-// needs its historical trailing slash.
+// Normalize the initial bag URL only. A bare legacy entry can return a 301
+// without Location (ipatool PR #609). A redirect is resolved as supplied by Apple.
 export function normalizeAuthURL(rawURL: string): string {
   let url: URL;
   try {

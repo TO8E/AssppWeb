@@ -1,5 +1,5 @@
 import i18n from '../i18n';
-import { fetchBag, normalizeAuthURL } from './bag';
+import { fetchBag } from './bag';
 import { extractAndMergeCookies } from './cookies';
 import { buildPlist, parsePlist } from './plist';
 import { appleRequest } from './request';
@@ -22,6 +22,7 @@ export class AuthenticationError extends Error {
 
 // Ported from Lakr233/AssppWeb #91 (f138860), #93 (c1dffe5) and #96 (485be0b).
 const retryDelays = [10_000, 20_000];
+const maxRedirects = 3;
 
 function retryAfterMs(header?: string): number | undefined {
   const value = header?.trim();
@@ -46,16 +47,21 @@ function waitForRetry(delay: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-function loginEndpoint(location: string, base?: URL): URL {
-  const url = new URL(location, base);
+function loginEndpoint(location: string, invalidAddressMessage: string, base?: URL): URL {
+  let url: URL;
+  try {
+    url = new URL(location, base);
+  } catch {
+    throw new Error(invalidAddressMessage);
+  }
   const validPath = url.hostname === 'auth.itunes.apple.com'
     ? /^\/auth\/v1\/native(?:\/fast)?\/?$/.test(url.pathname)
     : /^(?:buy|p\d+-buy)\.itunes\.apple\.com$/.test(url.hostname) &&
       /^\/WebObjects\/MZFinance\.woa\/wa\/authenticate\/?$/.test(url.pathname);
   if (!validPath || url.protocol !== 'https:' || url.username || url.password || url.port || url.hash) {
-    throw new Error(i18n.t('errors.auth.redirectLocation'));
+    throw new Error(invalidAddressMessage);
   }
-  return new URL(normalizeAuthURL(url.href));
+  return url;
 }
 
 export type LoginProgress = SetupProgress | { phase: 'retry'; status: number; seconds: number };
@@ -80,7 +86,7 @@ export class AuthenticationSession {
   ): Promise<Account> {
     if (!this.endpoint) {
       const bag = await fetchBag(this.deviceId, 'login');
-      this.endpoint = loginEndpoint(bag.authURL);
+      this.endpoint = loginEndpoint(bag.authURL, i18n.t('errors.auth.invalidEndpoint'));
       this.endpoint.searchParams.set('guid', this.deviceId);
     }
 
@@ -93,7 +99,8 @@ export class AuthenticationSession {
       why: 'signIn',
     });
 
-    const transientStatuses: number[] = [];
+    const statuses: number[] = [];
+    let retries = 0;
     let redirects = 0;
     let retriedStoreFailure = false;
     for (;;) {
@@ -121,14 +128,23 @@ export class AuthenticationSession {
       this.pod = response.headers.pod || this.pod;
 
       const { status, headers } = response;
+      statuses.push(status);
+      const details = {
+        endpoint: this.endpoint.hostname + this.endpoint.pathname,
+        statuses: statuses.join(' → '),
+      };
       if (headers['x-apple-amd-action']?.trim()) {
         throw new AuthenticationError(i18n.t('errors.auth.deviceVerification'));
       }
       if ([301, 302, 303, 307, 308].includes(status)) {
-        if (!headers.location || redirects >= 3) {
-          throw new Error(i18n.t('errors.auth.redirectLocation'));
+        const location = headers.location?.trim();
+        if (!location) {
+          throw new Error(i18n.t('errors.auth.redirectMissing', details));
         }
-        this.endpoint = loginEndpoint(headers.location, this.endpoint);
+        if (redirects >= maxRedirects) {
+          throw new Error(i18n.t('errors.auth.redirectLimit', { ...details, limit: maxRedirects }));
+        }
+        this.endpoint = loginEndpoint(location, i18n.t('errors.auth.redirectRejected', details), this.endpoint);
         redirects++;
         continue;
       }
@@ -148,18 +164,15 @@ export class AuthenticationSession {
         throw new AuthenticationError(failureMessage || i18n.t('errors.auth.deviceVerification'));
       }
       if (transient && !dict?.failureType && !failureMessage) {
-        const attempt = transientStatuses.push(status);
         const requested = retryAfterMs(headers['retry-after']);
         if (requested !== undefined && requested > 30_000) {
           throw new Error(i18n.t('errors.auth.retryLater', { status, seconds: Math.ceil(requested / 1000) }));
         }
-        if (attempt > retryDelays.length) {
-          throw new Error(i18n.t('errors.auth.transientFailure', {
-            endpoint: this.endpoint.hostname + this.endpoint.pathname,
-            statuses: transientStatuses.join(' → '),
-          }));
+        if (retries >= retryDelays.length) {
+          throw new Error(i18n.t('errors.auth.transientFailure', details));
         }
-        const delay = requested === undefined ? retryDelays[attempt - 1] : Math.max(1000, requested);
+        const delay = requested === undefined ? retryDelays[retries] : Math.max(1000, requested);
+        retries++;
         onProgress?.({ phase: 'retry', status, seconds: Math.ceil(delay / 1000) });
         await waitForRetry(delay, signal);
         continue;
