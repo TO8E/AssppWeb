@@ -68,7 +68,6 @@ export type LoginProgress = SetupProgress | { phase: 'retry'; status: number; se
 
 /** Both halves of a verification challenge share this instance in the browser. */
 export class AuthenticationSession {
-  private endpoint?: URL;
   private pod?: string;
 
   constructor(
@@ -84,15 +83,17 @@ export class AuthenticationSession {
     onProgress?: (progress: LoginProgress) => void,
     signal?: AbortSignal,
   ): Promise<Account> {
-    if (!this.endpoint) {
-      const bag = await fetchBag(this.deviceId);
-      this.endpoint = loginEndpoint(bag.authURL, i18n.t('errors.auth.invalidEndpoint'));
-      this.endpoint.searchParams.set('guid', this.deviceId);
-    }
+    signal?.throwIfAborted();
+    const bag = await fetchBag(this.deviceId, code ? 'verification' : 'password');
+    signal?.throwIfAborted();
+    let endpoint = loginEndpoint(bag.authURL, i18n.t(code
+      ? 'errors.auth.verificationEndpointUnavailable'
+      : 'errors.auth.invalidEndpoint'));
+    endpoint.searchParams.set('guid', this.deviceId);
 
     const body = buildPlist({
       appleId: this.email,
-      attempt: code ? '2' : '4',
+      attempt: code ? '2' : '1',
       guid: this.deviceId,
       password: code ? this.password + code : this.password,
       rmp: '0',
@@ -112,8 +113,8 @@ export class AuthenticationSession {
       signal?.throwIfAborted();
       const response = await appleRequest({
         method: 'POST',
-        host: this.endpoint.hostname,
-        path: this.endpoint.pathname + this.endpoint.search,
+        host: endpoint.hostname,
+        path: endpoint.pathname + endpoint.search,
         headers: {
           'Content-Type': 'application/x-apple-plist',
           'X-Apple-ActionSignature': base64(signature),
@@ -123,14 +124,14 @@ export class AuthenticationSession {
         cookies: this.cookies,
       });
       signal?.throwIfAborted();
-      this.cookies = extractAndMergeCookies(response.rawHeaders, this.cookies);
+      this.cookies = extractAndMergeCookies(response.rawHeaders, this.cookies, endpoint);
       this.storeFront = response.headers['x-set-apple-store-front'] || this.storeFront;
       this.pod = response.headers.pod || this.pod;
 
       const { status, headers } = response;
       statuses.push(status);
       const details = {
-        endpoint: this.endpoint.hostname + this.endpoint.pathname,
+        endpoint: endpoint.hostname + endpoint.pathname,
         statuses: statuses.join(' → '),
       };
       if (headers['x-apple-amd-action']?.trim()) {
@@ -144,7 +145,7 @@ export class AuthenticationSession {
         if (redirects >= maxRedirects) {
           throw new Error(i18n.t('errors.auth.redirectLimit', { ...details, limit: maxRedirects }));
         }
-        this.endpoint = loginEndpoint(location, i18n.t('errors.auth.redirectRejected', details), this.endpoint);
+        endpoint = loginEndpoint(location, i18n.t('errors.auth.redirectRejected', details), endpoint);
         redirects++;
         continue;
       }

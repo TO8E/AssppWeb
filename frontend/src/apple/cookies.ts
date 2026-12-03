@@ -3,6 +3,7 @@ import type { Cookie } from "../types";
 export function extractAndMergeCookies(
   rawHeaders: Iterable<[string, string]>,
   existingCookies: Cookie[],
+  source?: URL,
 ): Cookie[] {
   const setCookies: string[] = [];
   for (const [key, value] of rawHeaders) {
@@ -11,7 +12,7 @@ export function extractAndMergeCookies(
     }
   }
   if (setCookies.length > 0) {
-    return mergeCookies(existingCookies, parseCookieHeaders(setCookies));
+    return mergeCookies(existingCookies, parseCookieHeaders(setCookies, source));
   }
   return existingCookies;
 }
@@ -20,14 +21,17 @@ export function mergeCookies(
   existing: Cookie[],
   newCookies: Cookie[],
 ): Cookie[] {
-  const dict = new Map<string, Cookie>();
-  for (const cookie of existing) {
-    dict.set(cookie.name, cookie);
-  }
+  let merged = [...existing];
   for (const cookie of newCookies) {
-    dict.set(cookie.name, cookie);
+    merged = merged.filter(previous => {
+      if (previous.name !== cookie.name) return true;
+      // Older account records can lack an origin. Replace them by name as before.
+      if (!previous.domain || !cookie.domain) return false;
+      return previous.domain.toLowerCase() !== cookie.domain.toLowerCase() || previous.path !== cookie.path;
+    });
+    merged.push(cookie);
   }
-  return Array.from(dict.values());
+  return merged;
 }
 
 export function buildCookieHeader(cookies: Cookie[], url: string): string {
@@ -50,7 +54,8 @@ export function buildCookieHeader(cookies: Cookie[], url: string): string {
     if (!cookie.name || !cookie.value) continue;
 
     if (cookie.domain) {
-      if (!matchesDomain(cookie.domain, host)) continue;
+      const sameHost = cookie.domain.toLowerCase() === host;
+      if (cookie.hostOnly ? !sameHost : !matchesDomain(cookie.domain, host)) continue;
     }
 
     if (!matchesPath(cookie.path, path)) continue;
@@ -65,8 +70,9 @@ export function buildCookieHeader(cookies: Cookie[], url: string): string {
   return valid.join("; ");
 }
 
-export function parseCookieHeaders(setCookieHeaders: string[]): Cookie[] {
+export function parseCookieHeaders(setCookieHeaders: string[], source?: URL): Cookie[] {
   const cookies: Cookie[] = [];
+  const defaultPath = source?.pathname.slice(0, source.pathname.lastIndexOf('/')) || '/';
 
   for (const header of setCookieHeaders) {
     const parts = header.split(";").map((s) => s.trim());
@@ -80,7 +86,7 @@ export function parseCookieHeaders(setCookieHeaders: string[]): Cookie[] {
     const value = nameValue.substring(eqIdx + 1).trim();
     if (!name) continue;
 
-    let path = "/";
+    let path = defaultPath;
     let domain: string | undefined;
     let expiresAt: number | undefined;
     let httpOnly = false;
@@ -96,7 +102,7 @@ export function parseCookieHeaders(setCookieHeaders: string[]): Cookie[] {
 
       switch (attrName) {
         case "path":
-          path = attrVal || "/";
+          path = attrVal.startsWith('/') ? attrVal : defaultPath;
           break;
         case "domain":
           domain = attrVal.startsWith(".") ? attrVal.substring(1) : attrVal;
@@ -124,7 +130,11 @@ export function parseCookieHeaders(setCookieHeaders: string[]): Cookie[] {
       }
     }
 
-    cookies.push({ name, value, path, domain, expiresAt, httpOnly, secure });
+    if (domain && source && !matchesDomain(domain, source.hostname)) continue;
+    cookies.push({
+      name, value, path, domain: domain || source?.hostname, expiresAt, httpOnly, secure,
+      ...(source && !domain && { hostOnly: true }),
+    });
   }
 
   return cookies;

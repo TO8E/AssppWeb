@@ -475,6 +475,7 @@
     },
     "auth": {
       "requiresVerification": "Для аутентификации требуется код проверки. Если окно не появилось, войдите на https://account.apple.com, чтобы получить код, и введите его в поле.",
+      "verificationEndpointUnavailable": "Не удалось получить у Apple адрес для проверки. Код не отправлен.",
       "invalidEndpoint": "Apple вернула недопустимый или неподдерживаемый начальный адрес для входа.",
       "redirectMissing": "{{endpoint}} вернул перенаправление без заголовка Location (HTTP {{statuses}}).",
       "redirectRejected": "{{endpoint}} перенаправил на некорректный или недопустимый адрес для входа в Apple (HTTP {{statuses}}).",

@@ -1,4 +1,5 @@
 import { authHeaders } from '../api/client';
+import i18n from '../i18n';
 import { parsePlist } from './plist';
 
 export interface BagOutput {
@@ -39,19 +40,17 @@ export function normalizeAuthURL(rawURL: string): string {
 // Fetches the bag via the backend proxy.
 // The backend fetches it using Node.js native HTTPS.
 // The bag response is public data (Apple service URLs, no credentials).
-export async function fetchBag(deviceId: string): Promise<BagOutput> {
+export async function fetchBag(deviceId: string, loginStep?: 'password' | 'verification'): Promise<BagOutput> {
   try {
     const params = new URLSearchParams({ guid: deviceId });
     const resp = await fetch(`/api/bag?${params}`, {
       headers: authHeaders(),
+      cache: loginStep ? 'no-store' : 'default',
       signal: AbortSignal.timeout(30_000),
     });
     if (!resp.ok) {
       const err = await resp.json().catch(() => ({ error: resp.statusText }));
-      console.warn(
-        `[Bag] Proxy request failed, using default auth endpoint: ${err.error || `HTTP ${resp.status}`}`,
-      );
-      return { authURL: defaultAuthURL };
+      throw new Error(err.error || `HTTP ${resp.status}`);
     }
 
     const xml = await resp.text();
@@ -65,6 +64,7 @@ export async function fetchBag(deviceId: string): Promise<BagOutput> {
       (urlBag?.authenticateAccount as string | undefined);
 
     if (!authURL) {
+      if (loginStep === 'verification') throw new Error('Missing authenticateAccount');
       console.warn(
         "[Bag] authenticateAccount URL not found in bag, using default auth endpoint",
       );
@@ -76,6 +76,9 @@ export async function fetchBag(deviceId: string): Promise<BagOutput> {
       ...(typeof entDownloadURL === 'string' ? { entDownloadURL } : {}),
     };
   } catch (error) {
+    if (loginStep === 'verification') {
+      throw new Error(i18n.t('errors.auth.verificationEndpointUnavailable'));
+    }
     console.warn(
       `[Bag] Failed to fetch/parse bag, using default auth endpoint: ${
         error instanceof Error ? error.message : String(error)

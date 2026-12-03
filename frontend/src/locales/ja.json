@@ -475,6 +475,7 @@
     },
     "auth": {
       "requiresVerification": "2ファクタ認証コードが必要です。ポップアップが出ない場合は、https://account.apple.com でサインインしてアラートをトリガーし、コード欄に入力してください。",
+      "verificationEndpointUnavailable": "Apple から確認用のログイン先を取得できませんでした。確認コードは送信されていません。",
       "invalidEndpoint": "Apple が返した最初のサインイン先 URL は無効か、許可されていません。",
       "redirectMissing": "{{endpoint}} が Location ヘッダーのないリダイレクトを返しました（HTTP {{statuses}}）。",
       "redirectRejected": "{{endpoint}} が無効な URL または許可されていない Apple サインイン先へのリダイレクトを返しました（HTTP {{statuses}}）。",

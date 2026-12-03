@@ -475,6 +475,7 @@
     },
     "auth": {
       "requiresVerification": "验证需要双重认证代码。如果没有弹出验证码，请尝试在 https://account.apple.com 登录以触发提示，然后在双重认证代码字段中填写该代码。",
+      "verificationEndpointUnavailable": "未能从 Apple 获取本次验证的登录地址，验证码尚未提交。",
       "invalidEndpoint": "Apple 提供的初始登录地址无效或不在允许范围内。",
       "redirectMissing": "{{endpoint}} 返回了跳转响应，但没有提供 Location 响应头（HTTP {{statuses}}）。",
       "redirectRejected": "{{endpoint}} 返回的跳转目标无效或不在允许的 Apple 登录地址范围内（HTTP {{statuses}}）。",

@@ -23,7 +23,7 @@ describe("apple/plist", () => {
     it("should handle authentication-style payload", () => {
       const payload = {
         appleId: "test@example.com",
-        attempt: "4",
+        attempt: '1',
         guid: "abc123def456",
         password: "secret",
         rmp: "0",

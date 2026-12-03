@@ -79,6 +79,7 @@ describe("apple/authenticate", () => {
     expect(endpoint.searchParams.get("guid")).toBe("aabbccddeeff");
     expect(endpoint.searchParams.getAll("guid")).toHaveLength(1);
     expect(endpoint.searchParams.get("foo")).toBe("1");
+    expect(parsePlist(requestCall.body!)).toMatchObject({ attempt: '1', password: 'password', guid: 'aabbccddeeff' });
     expect(requestCall.headers?.['X-Apple-Store-Front']).toBeUndefined();
     expect(prepareSigner).toHaveBeenCalledWith("aabbccddeeff", undefined);
     expect(requestCall.headers?.["X-Apple-ActionSignature"]).toBe("AQID/w==");
@@ -103,7 +104,7 @@ describe("apple/authenticate", () => {
     await expect(session.authenticate('123456')).resolves.toMatchObject({
       appleId: 'fixture@example.test', directoryServicesIdentifier: '123', passwordToken: 'fixture-token',
     });
-    expect(fetchBag).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(fetchBag).mock.calls).toEqual([['aabbccddeeff', 'password'], ['aabbccddeeff', 'verification']]);
     expect(appleRequest).toHaveBeenCalledTimes(2);
   });
 
@@ -187,17 +188,21 @@ describe("apple/authenticate", () => {
     }
   });
 
-  it('submits the verification POST with the challenge cookies to the same pod', async () => {
+  it('uses the freshly advertised pod for verification and forwards only its applicable cookies', async () => {
     const transport = await vi.importActual<typeof import('../../src/apple/request')>('../../src/apple/request');
     const { libcurl } = await import('../../src/apple/libcurl-init');
     const pod = 'p7-buy.itunes.apple.com';
     const path = '/WebObjects/MZFinance.woa/wa/authenticate/?Pod=7';
+    const verifyURL = 'https://p11-buy.itunes.apple.com/WebObjects/MZFinance.woa/wa/authenticate/?Pod=11';
+    vi.mocked(fetchBag)
+      .mockResolvedValueOnce({ authURL: 'https://buy.itunes.apple.com/WebObjects/MZFinance.woa/wa/authenticate/' })
+      .mockResolvedValueOnce({ authURL: verifyURL + '&guid=old' });
     const cookie = (value: string): [string, string] => ['Set-Cookie', value + '; Domain=.itunes.apple.com; Path=/; Secure'];
     vi.mocked(appleRequest)
       .mockResolvedValueOnce(response(302, { headers: { location: 'https://' + pod + path }, rawHeaders: [cookie('route=first')] }))
       .mockResolvedValueOnce(response(200, {
         headers: { 'x-set-apple-store-front': '143465-19,34', pod: '7' },
-        rawHeaders: [cookie('challenge=second')],
+        rawHeaders: [cookie('challenge=second'), ['Set-Cookie', 'route=pod7-only; Secure']],
         body: buildPlist({ failureType: '', customerMessage: 'MZFinance.BadLogin.Configurator_message' }),
       }))
       .mockImplementationOnce(transport.appleRequest);
@@ -209,11 +214,11 @@ describe("apple/authenticate", () => {
     await expect(session.authenticate()).rejects.toMatchObject({ codeRequired: true });
 
     await expect(session.authenticate('123456')).resolves.toMatchObject({ pod: '7', store: '143465', storeFront: '143465-19,34' });
-    expect(fetchBag).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(fetchBag).mock.calls).toEqual([['aabbccddeeff', 'password'], ['aabbccddeeff', 'verification']]);
     expect(signAction).toHaveBeenCalledTimes(3);
     const body = new TextDecoder().decode(vi.mocked(signAction).mock.calls[2][0]);
     expect(parsePlist(body)).toMatchObject({ attempt: '2', password: 'password123456' });
-    expect(libcurl.fetch).toHaveBeenCalledExactlyOnceWith('https://' + pod + path, expect.objectContaining({
+    expect(libcurl.fetch).toHaveBeenCalledExactlyOnceWith(verifyURL + '&guid=aabbccddeeff', expect.objectContaining({
       method: 'POST', body,
       headers: {
         'User-Agent': expect.stringMatching(/^Configurator\//),
@@ -273,8 +278,8 @@ describe("apple/authenticate", () => {
     const device = 'aabbccddeeff';
     const endpoint = 'https://buy.itunes.apple.com/WebObjects/MZFinance.woa/wa/authenticate';
     const bag = await vi.importActual<typeof import('../../src/apple/bag')>('../../src/apple/bag');
-    vi.mocked(fetchBag).mockImplementationOnce(bag.fetchBag);
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(buildPlist({
+    vi.mocked(fetchBag).mockImplementation(bag.fetchBag);
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => new Response(buildPlist({
       urlBag: { authenticateAccount: endpoint },
     }), { headers: { 'X-Set-Apple-Store-Front': '143465-2,8' } })));
     vi.mocked(appleRequest).mockResolvedValueOnce(response(200, {
@@ -288,8 +293,13 @@ describe("apple/authenticate", () => {
     });
     expect(vi.mocked(appleRequest).mock.calls.map(([req]) => req.headers?.['X-Apple-Store-Front']))
       .toEqual([undefined, undefined]);
-    expect(fetchBag).toHaveBeenCalledExactlyOnceWith(device);
-    expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/bag?guid=' + device, expect.any(Object));
+    expect(vi.mocked(fetchBag).mock.calls).toEqual([[device, 'password'], [device, 'verification']]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    for (const [url, options] of vi.mocked(fetch).mock.calls) {
+      expect(url).toBe('/api/bag?guid=' + device);
+      expect(options).toMatchObject({ cache: 'no-store' });
+      expect(options?.body).toBeUndefined();
+    }
     for (const [request] of vi.mocked(appleRequest).mock.calls) {
       expect('https://' + request.host + request.path).toBe(endpoint + '/?guid=' + device);
       expect(request.headers).not.toHaveProperty('User-Agent');
@@ -401,6 +411,26 @@ describe("apple/authenticate", () => {
     vi.mocked(fetchBag).mockResolvedValueOnce({ authURL: 'https://[' });
     await expect(authenticate('user', 'pw')).rejects.toMatchObject({ message: i18n.t('errors.auth.invalidEndpoint') });
     expect(appleRequest).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [502, ''],
+    [200, buildPlist({ urlBag: {} })],
+    [200, buildPlist({ authenticateAccount: 'https://example.com/sign-in' })],
+  ] as const)('stops before sending the code when the refreshed bag is unavailable or invalid (%s)', async (status, body) => {
+    const bag = await vi.importActual<typeof import('../../src/apple/bag')>('../../src/apple/bag');
+    vi.mocked(fetchBag)
+      .mockResolvedValueOnce({ authURL: 'https://p7-buy.itunes.apple.com/WebObjects/MZFinance.woa/wa/authenticate/' })
+      .mockImplementationOnce(bag.fetchBag);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(body, { status })));
+    vi.mocked(appleRequest).mockResolvedValueOnce(response(200, {
+      body: buildPlist({ failureType: '', customerMessage: 'MZFinance.BadLogin.Configurator_message' }),
+    }));
+    const session = new AuthenticationSession('user', 'pw', 'aabbccddeeff');
+    await expect(session.authenticate()).rejects.toMatchObject({ codeRequired: true });
+    await expect(session.authenticate('123456')).rejects.toThrow(i18n.t('errors.auth.verificationEndpointUnavailable'));
+    expect(appleRequest).toHaveBeenCalledTimes(1);
+    expect(signAction).toHaveBeenCalledTimes(1);
   });
 
   it.each([

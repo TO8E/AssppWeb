@@ -475,6 +475,7 @@
     },
     "auth": {
       "requiresVerification": "驗證需要雙重認證代碼。如果沒有彈出驗證碼，請嘗試在 https://account.apple.com 登入以觸發提示，然後在雙重認證代碼欄位中填寫該代碼。",
+      "verificationEndpointUnavailable": "無法從 Apple 取得本次驗證的登入位址，驗證碼尚未送出。",
       "invalidEndpoint": "Apple 提供的初始登入位址無效或不在允許範圍內。",
       "redirectMissing": "{{endpoint}} 要求重新導向，但未提供 Location 標頭（HTTP {{statuses}}）。",
       "redirectRejected": "{{endpoint}} 提供的重新導向目標無效或不在允許的 Apple 登入位址範圍內（HTTP {{statuses}}）。",

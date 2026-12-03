@@ -477,6 +477,7 @@
     },
     "auth": {
       "requiresVerification": "Authentication requires verification code. If no verification code was prompted, try logging in at https://account.apple.com to trigger the alert and fill the code in the 2FA Code field.",
+      "verificationEndpointUnavailable": "Could not get the verification URL from Apple. Your code has not been submitted.",
       "invalidEndpoint": "Apple provided an invalid or unsupported initial sign-in URL.",
       "redirectMissing": "{{endpoint}} returned a redirect without a Location header (HTTP {{statuses}}).",
       "redirectRejected": "{{endpoint}} redirected to an invalid or unapproved Apple sign-in URL (HTTP {{statuses}}).",
