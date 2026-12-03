@@ -42,7 +42,7 @@ describe("apple/authenticate", () => {
     vi.mocked(signAction).mockResolvedValue(new Uint8Array([1, 2, 3, 255]));
     vi.mocked(fetchBag).mockResolvedValue({
       authURL:
-        "https://buy.itunes.apple.com/WebObjects/MZFinance.woa/wa/authenticate?foo=1&guid=old-value",
+        'https://buy.itunes.apple.com/WebObjects/MZFinance.woa/wa/authenticate/?route=a%20b&guid=bag-value',
     });
     vi.mocked(appleRequest).mockResolvedValue({
       status: 200,
@@ -64,7 +64,7 @@ describe("apple/authenticate", () => {
 
   });
 
-  it("sets guid query exactly once from bag endpoint", async () => {
+  it('preserves the Bag query byte for byte and signs the local device ID in the body', async () => {
     await authenticate(
       "test@example.com",
       "password",
@@ -76,9 +76,7 @@ describe("apple/authenticate", () => {
     const requestCall = vi.mocked(appleRequest).mock.calls[0][0];
     const endpoint = new URL(`https://${requestCall.host}${requestCall.path}`);
 
-    expect(endpoint.searchParams.get("guid")).toBe("aabbccddeeff");
-    expect(endpoint.searchParams.getAll("guid")).toHaveLength(1);
-    expect(endpoint.searchParams.get("foo")).toBe("1");
+    expect(endpoint.search).toBe('?route=a%20b&guid=bag-value');
     expect(parsePlist(requestCall.body!)).toMatchObject({ attempt: '1', password: 'password', guid: 'aabbccddeeff' });
     expect(requestCall.headers?.['X-Apple-Store-Front']).toBeUndefined();
     expect(prepareSigner).toHaveBeenCalledWith("aabbccddeeff", undefined);
@@ -173,10 +171,10 @@ describe("apple/authenticate", () => {
     const [initial, redirected] = vi.mocked(appleRequest).mock.calls.map(([request]) => request);
     const initialURL = new URL(`https://${initial.host}${initial.path}`);
     expect(initialURL.pathname).toBe('/WebObjects/MZFinance.woa/wa/authenticate/');
-    expect(initialURL.searchParams.getAll('guid')).toEqual(['aabbccddeeff']);
+    expect(initialURL.searchParams.getAll('guid')).toEqual(['old-value']);
     expect(initialURL.searchParams.get('foo')).toBe('1');
     expect(redirected.host).toBe('p7-buy.itunes.apple.com');
-    expect(redirected.path).toBe(redirectPath);
+    expect(redirected.path).toBe('/WebObjects/MZFinance.woa/wa/authenticate/?Pod=7&PRH=7');
     expect(redirected.method).toBe('POST');
     expect(redirected.body).toBe(initial.body);
     expect(redirected.body).toContain('password123456');
@@ -217,8 +215,8 @@ describe("apple/authenticate", () => {
     expect(vi.mocked(fetchBag).mock.calls).toEqual([['aabbccddeeff', 'password'], ['aabbccddeeff', 'verification']]);
     expect(signAction).toHaveBeenCalledTimes(3);
     const body = new TextDecoder().decode(vi.mocked(signAction).mock.calls[2][0]);
-    expect(parsePlist(body)).toMatchObject({ attempt: '2', password: 'password123456' });
-    expect(libcurl.fetch).toHaveBeenCalledExactlyOnceWith(verifyURL + '&guid=aabbccddeeff', expect.objectContaining({
+    expect(parsePlist(body)).toMatchObject({ attempt: '2', guid: 'aabbccddeeff', password: 'password123456' });
+    expect(libcurl.fetch).toHaveBeenCalledExactlyOnceWith(verifyURL + '&guid=old', expect.objectContaining({
       method: 'POST', body,
       headers: {
         'User-Agent': expect.stringMatching(/^Configurator\//),
@@ -251,8 +249,8 @@ describe("apple/authenticate", () => {
     ]);
     const requests = vi.mocked(appleRequest).mock.calls.map(([request]) => request);
     expect(requests.map(({ path }) => path)).toEqual([
-      '/auth/v1/native/fast/?guid=aabbccddeeff',
-      '/auth/v1/native/fast/?guid=aabbccddeeff',
+      '/auth/v1/native/fast/',
+      '/auth/v1/native/fast/',
       redirectedPath,
     ]);
     expect(requests[2].cookies).toContainEqual(expect.objectContaining({ name: 'route', value: '1' }));
@@ -301,13 +299,14 @@ describe("apple/authenticate", () => {
       expect(options?.body).toBeUndefined();
     }
     for (const [request] of vi.mocked(appleRequest).mock.calls) {
-      expect('https://' + request.host + request.path).toBe(endpoint + '/?guid=' + device);
+      expect('https://' + request.host + request.path).toBe(endpoint + '/');
+      expect(parsePlist(request.body!)).toMatchObject({ guid: device });
       expect(request.headers).not.toHaveProperty('User-Agent');
     }
   });
 
   it('reports the failing Apple endpoint and status chain without the query string', async () => {
-    const endpoint = 'p7-buy.itunes.apple.com/WebObjects/MZFinance.woa/wa/authenticate';
+    const endpoint = 'p7-buy.itunes.apple.com/WebObjects/MZFinance.woa/wa/authenticate/';
     vi.mocked(appleRequest)
       .mockResolvedValueOnce(response(302, { headers: { location: 'https://' + endpoint + '?route=private' } }))
       .mockResolvedValueOnce(response(400));
@@ -443,7 +442,7 @@ describe("apple/authenticate", () => {
     const error = expect(session.authenticate('123456')).rejects.toMatchObject({
       name: 'AuthenticationError', codeRequired: false,
       message: i18n.t('errors.auth.verificationNoResult', {
-        endpoint: 'buy.itunes.apple.com/WebObjects/MZFinance.woa/wa/authenticate', statuses: String(result.status),
+        endpoint: 'buy.itunes.apple.com/WebObjects/MZFinance.woa/wa/authenticate/', statuses: String(result.status),
       }),
     });
     await vi.runAllTimersAsync();

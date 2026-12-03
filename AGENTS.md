@@ -165,7 +165,7 @@ The backend proxies the bag endpoint via `GET /api/bag?guid=<deviceId>` using No
 - `libcurl.js` (WASM) for browser-side TLS 1.3 via Mbed TLS — connects through Wisp protocol
 - `appleRequest()` in `frontend/src/apple/request.ts` wraps `libcurl.fetch` for all Apple API calls and forces HTTP/1.1 (`_libcurl_http_version: 1.1`)
 - The Bag client (`frontend/src/apple/bag.ts`) uses `/api/bag` and preserves Apple's native path. Password and store requests can fall back to the standard buy.itunes.apple.com login endpoint when the Bag is unavailable. Verification requires an address from the current Bag.
-- Authentication (`frontend/src/apple/authenticate.ts`) resolves bag endpoint, then sets `guid` via URL query manipulation to avoid duplicate/malformed query parameters
+- Authentication (`frontend/src/apple/authenticate.ts`) preserves the query Apple supplies on the Bag login URL and on redirects. Supply the device `guid` in the Bag request and signed login plist. Normalize the trailing slash on legacy buy login paths.
 - Plist build/parse (`frontend/src/apple/plist.ts`) uses native XML builder and browser-native `DOMParser`
 - Cookie helper (`frontend/src/apple/cookies.ts`) — `extractAndMergeCookies(rawHeaders, existingCookies)` replaces the repeated extract-and-merge pattern across all Apple protocol files
 

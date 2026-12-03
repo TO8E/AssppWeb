@@ -1,5 +1,5 @@
 import i18n from '../i18n';
-import { fetchBag } from './bag';
+import { fetchBag, normalizeAuthURL } from './bag';
 import { extractAndMergeCookies } from './cookies';
 import { buildPlist, parsePlist } from './plist';
 import { appleRequest } from './request';
@@ -61,7 +61,7 @@ function loginEndpoint(location: string, invalidAddressMessage: string, base?: U
   if (!validPath || url.protocol !== 'https:' || url.username || url.password || url.port || url.hash) {
     throw new Error(invalidAddressMessage);
   }
-  return url;
+  return new URL(normalizeAuthURL(url.href));
 }
 
 export type LoginProgress = SetupProgress | { phase: 'retry'; status: number; seconds: number };
@@ -89,7 +89,6 @@ export class AuthenticationSession {
     let endpoint = loginEndpoint(bag.authURL, i18n.t(code
       ? 'errors.auth.verificationEndpointUnavailable'
       : 'errors.auth.invalidEndpoint'));
-    endpoint.searchParams.set('guid', this.deviceId);
 
     const body = buildPlist({
       appleId: this.email,
