@@ -29,7 +29,7 @@ router.get("/bag", async (req: Request, res: Response) => {
   url.searchParams.set('guid', guid);
 
   try {
-    const body = await new Promise<string>((resolve, reject) => {
+    const { body, storeFront } = await new Promise<{ body: string; storeFront?: string }>((resolve, reject) => {
       const request = https.get(
         url,
         {
@@ -59,7 +59,8 @@ router.get("/bag", async (req: Request, res: Response) => {
               );
               return;
             }
-            resolve(data);
+            const header = resp.headers['x-set-apple-store-front'];
+            resolve({ body: data, storeFront: typeof header === 'string' ? header : undefined });
           });
           resp.on("error", reject);
         },
@@ -78,7 +79,7 @@ router.get("/bag", async (req: Request, res: Response) => {
       return;
     }
 
-    // Return raw plist XML for the client to parse
+    if (login && storeFront) res.set('X-Set-Apple-Store-Front', storeFront);
     res.type("text/xml").send(plistMatch[0]);
   } catch (err) {
     console.error("Bag proxy error:", err instanceof Error ? err.message : err);

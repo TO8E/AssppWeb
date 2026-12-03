@@ -3,6 +3,7 @@ import { parsePlist } from './plist';
 
 export interface BagOutput {
   authURL: string;
+  storeFront?: string;
   entDownloadURL?: string;
 }
 
@@ -72,8 +73,10 @@ export async function fetchBag(deviceId: string, purpose: 'login' | 'store' = 's
     }
 
     const entDownloadURL = dict.volumeStoreDownloadProduct ?? urlBag?.volumeStoreDownloadProduct;
+    const storeFront = purpose === 'login' && resp.headers.get('X-Set-Apple-Store-Front');
     return {
       authURL: authURL ? normalizeAuthURL(authURL) : defaultAuthURL,
+      ...(storeFront && { storeFront }),
       ...(typeof entDownloadURL === 'string' ? { entDownloadURL } : {}),
     };
   } catch (error) {

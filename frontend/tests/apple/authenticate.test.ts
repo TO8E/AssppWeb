@@ -74,6 +74,7 @@ describe("apple/authenticate", () => {
     expect(endpoint.searchParams.get("guid")).toBe("aabbccddeeff");
     expect(endpoint.searchParams.getAll("guid")).toHaveLength(1);
     expect(endpoint.searchParams.get("foo")).toBe("1");
+    expect(requestCall.headers?.['X-Apple-Store-Front']).toBeUndefined();
     expect(prepareSigner).toHaveBeenCalledWith("aabbccddeeff", undefined);
     expect(requestCall.headers?.["X-Apple-ActionSignature"]).toBe("AQID/w==");
     expect(new TextDecoder().decode(vi.mocked(signAction).mock.calls[0][0]))
@@ -251,19 +252,45 @@ describe("apple/authenticate", () => {
     vi.mocked(fetchBag).mockImplementationOnce(bag.fetchBag);
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(buildPlist({
       authenticateAccount: 'https://auth.itunes.apple.com' + path + '?region=us',
-    }))));
+    }), { headers: { 'X-Set-Apple-Store-Front': '143465-2,8' } })));
     vi.mocked(appleRequest).mockResolvedValueOnce(response(200, {
+      headers: { 'x-set-apple-store-front': '143441-1,29' },
       body: buildPlist({ failureType: '', customerMessage: 'MZFinance.BadLogin.Configurator_message' }),
     }));
     const session = new AuthenticationSession('test@example.com', 'password', device);
     await expect(session.authenticate()).rejects.toMatchObject({ codeRequired: true });
-    await expect(session.authenticate('123456')).resolves.toMatchObject({ passwordToken: 'token' });
+    await expect(session.authenticate('123456')).resolves.toMatchObject({
+      passwordToken: 'token', storeFront: '143441-1,29', store: '143441',
+    });
+    expect(vi.mocked(appleRequest).mock.calls.map(([req]) => req.headers?.['X-Apple-Store-Front']))
+      .toEqual(['143465-2,8', '143441-1,29']);
     expect(fetchBag).toHaveBeenCalledExactlyOnceWith(device, 'login');
     for (const [request] of vi.mocked(appleRequest).mock.calls) {
       expect(request.host).toBe('auth.itunes.apple.com');
       expect(request.path).toBe(path + '?region=us&guid=' + device);
       expect(request.headers?.['User-Agent']).toBe('AssppWeb/0.0.1');
     }
+  });
+
+  it('does not save the public bag region as the account region', async () => {
+    vi.mocked(fetchBag).mockResolvedValueOnce({
+      authURL: 'https://auth.itunes.apple.com/auth/v1/native/fast',
+      storeFront: '143465-2,8',
+    });
+    const account = await authenticate('user', 'pw', undefined, undefined, 'aabbccddeeff');
+    expect(vi.mocked(appleRequest).mock.calls[0][0].headers?.['X-Apple-Store-Front']).toBe('143465-2,8');
+    expect(account.store).toBe('');
+    expect(account.storeFront).toBeUndefined();
+  });
+
+  it('uses the saved account storefront for reauthentication even when the bag suggests a different one', async () => {
+    vi.mocked(fetchBag).mockResolvedValueOnce({
+      authURL: 'https://auth.itunes.apple.com/auth/v1/native/fast',
+      storeFront: '143465-2,8',
+    });
+    const session = new AuthenticationSession('user', 'pw', 'aabbccddeeff', [], '143441-1,29');
+    await expect(session.authenticate()).resolves.toMatchObject({ store: '143441', storeFront: '143441-1,29' });
+    expect(vi.mocked(appleRequest).mock.calls[0][0].headers?.['X-Apple-Store-Front']).toBe('143441-1,29');
   });
 
   it.each([

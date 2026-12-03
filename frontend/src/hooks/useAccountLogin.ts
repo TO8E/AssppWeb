@@ -3,7 +3,7 @@ import { AuthenticationError, AuthenticationSession } from '../apple/authenticat
 import type { LoginProgress } from '../apple/authenticate';
 import type { Cookie } from '../types';
 
-export function useAccountLogin() {
+export function useAccountLogin(storeFront?: string) {
   const [challenge, setChallenge] = useState<AuthenticationSession>();
   const [retry, setRetry] = useState<Extract<LoginProgress, { phase: 'retry' }>>();
   const active = useRef<AbortController | null>(null);
@@ -11,7 +11,7 @@ export function useAccountLogin() {
   useEffect(() => () => active.current?.abort(), []);
 
   async function login(email: string, password: string, deviceId: string, cookies?: Cookie[], code?: string) {
-    const session = challenge ?? new AuthenticationSession(email, password, deviceId, cookies);
+    const session = challenge ?? new AuthenticationSession(email, password, deviceId, cookies, storeFront);
     const controller = new AbortController();
     active.current?.abort();
     active.current = controller;

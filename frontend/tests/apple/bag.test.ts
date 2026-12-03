@@ -68,15 +68,13 @@ describe("apple/bag", () => {
     });
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue({
-        ok: true,
-        text: async () => xml,
-      }),
+      vi.fn().mockResolvedValue(new Response(xml)),
     );
 
     const result = await fetchBag('aabbccddeeff', 'login');
     expect(fetch).toHaveBeenCalledWith('/api/bag?guid=aabbccddeeff&purpose=login', expect.any(Object));
     expect(result.authURL).toBe('https://auth.itunes.apple.com/auth/v1/native');
+    expect(result.storeFront).toBeUndefined();
   });
 
   it("falls back when authenticateAccount is missing", async () => {

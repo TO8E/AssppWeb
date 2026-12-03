@@ -4,7 +4,7 @@ import { useToastStore } from "../store/toast";
 import { useDownloadsStore } from "../store/downloads";
 import { getDownloadInfo } from "../apple/download";
 import { purchaseApp } from "../apple/purchase";
-import { authenticate } from "../apple/authenticate";
+import { AuthenticationSession } from '../apple/authenticate';
 import { apiPost, apiGet } from "../api/client";
 import { accountHash } from "../utils/account";
 import { getErrorMessage } from "../utils/error";
@@ -84,13 +84,14 @@ export function useDownloadAction() {
     // otherwise require the user to manually re-authenticate.
     let currentAccount = account;
     try {
-      const renewed = await authenticate(
+      const session = new AuthenticationSession(
         account.email,
         account.password,
-        undefined,
-        account.cookies,
         account.deviceIdentifier,
+        account.cookies,
+        account.storeFront || account.store,
       );
+      const renewed = await session.authenticate();
       await updateAccount(renewed);
       currentAccount = renewed;
     } catch {

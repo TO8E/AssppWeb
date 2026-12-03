@@ -69,7 +69,7 @@ export type LoginProgress = SetupProgress | { phase: 'retry'; status: number; se
 /** Both halves of a verification challenge share this instance in the browser. */
 export class AuthenticationSession {
   private endpoint?: URL;
-  private storeFront = '';
+  private bagStoreFront?: string;
   private pod?: string;
 
   constructor(
@@ -77,6 +77,7 @@ export class AuthenticationSession {
     private readonly password: string,
     private readonly deviceId: string,
     private cookies: Cookie[] = [],
+    private storeFront = '',
   ) {}
 
   async authenticate(
@@ -88,6 +89,7 @@ export class AuthenticationSession {
       const bag = await fetchBag(this.deviceId, 'login');
       this.endpoint = loginEndpoint(bag.authURL, i18n.t('errors.auth.invalidEndpoint'));
       this.endpoint.searchParams.set('guid', this.deviceId);
+      this.bagStoreFront = bag.storeFront;
     }
 
     const body = buildPlist({
@@ -110,6 +112,7 @@ export class AuthenticationSession {
       onProgress?.({ phase: 'signing' });
       const signature = await signAction(new TextEncoder().encode(body), this.deviceId);
       signal?.throwIfAborted();
+      const requestStoreFront = this.storeFront || this.bagStoreFront;
       const response = await appleRequest({
         method: 'POST',
         host: this.endpoint.hostname,
@@ -118,6 +121,7 @@ export class AuthenticationSession {
           'User-Agent': 'AssppWeb/0.0.1',
           'Content-Type': 'application/x-apple-plist',
           'X-Apple-ActionSignature': base64(signature),
+          ...(requestStoreFront && { 'X-Apple-Store-Front': requestStoreFront }),
         },
         body,
         cookies: this.cookies,

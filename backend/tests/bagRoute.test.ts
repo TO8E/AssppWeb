@@ -25,6 +25,10 @@ describe("Bag Route", () => {
       .mockImplementation((url: any, options: any, cb: any) => {
         const response = new EventEmitter() as any;
         response.statusCode = 200;
+        response.headers = {
+          'x-set-apple-store-front': '143465-2,8',
+          'set-cookie': ['route=fixture'],
+        };
         setTimeout(() => {
           response.emit(
             "data",
@@ -41,6 +45,8 @@ describe("Bag Route", () => {
 
     expect(res.status).toBe(200);
     expect(res.text).toContain("<plist");
+    expect(res.headers['x-set-apple-store-front']).toBe(ix ? '143465-2,8' : undefined);
+    expect(res.headers['set-cookie']).toBeUndefined();
     expect(getSpy).toHaveBeenCalledTimes(1);
 
     const [target, options] = getSpy.mock.calls[0];

@@ -37,7 +37,6 @@ function AccountDetailPage({ email, accountId }: { email?: string; accountId?: s
   const [showDelete, setShowDelete] = useState(false);
   const [reauthing, setReauthing] = useState(false);
   const [reauthCode, setReauthCode] = useState("");
-  const { login, needsCode, retry } = useAccountLogin();
 
   useEffect(() => {
     loadAccounts();
@@ -45,6 +44,7 @@ function AccountDetailPage({ email, accountId }: { email?: string; accountId?: s
 
   const { ids, loading: routesLoading } = useAccountRoutes(accounts, privacyMode || Boolean(accountId));
   const account = accounts.find((a) => accountId ? ids[a.email] === accountId : a.email === email);
+  const { login, needsCode, retry } = useAccountLogin(account?.storeFront || account?.store);
 
   if (storeLoading || routesLoading) {
     return (
