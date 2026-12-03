@@ -39,6 +39,21 @@ describe("apple/plist", () => {
   });
 
   describe("parsePlist", () => {
+    it('accepts the iTunes Document/Protocol envelope', () => {
+      const xml = '<Document><Protocol version="1.0"><plist version="1.0">' +
+        '<dict><key>failureType</key><string>5005</string></dict></plist></Protocol></Document>';
+      expect(parsePlist(xml)).toEqual({ failureType: '5005' });
+    });
+
+    it.each([
+      '<html><body><plist><dict/></plist></body></html>',
+      '<Document><unexpected><plist><dict/></plist></unexpected></Document>',
+      '<Document><Protocol><plist><dict/></plist><error/></Protocol></Document>',
+      '<Document><Protocol><plist><dict/></Protocol></Document>',
+    ])('rejects an unexpected or malformed envelope', (xml) => {
+      expect(() => parsePlist(xml)).toThrow();
+    });
+
     it("should parse XML plist string", () => {
       const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

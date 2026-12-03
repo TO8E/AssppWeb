@@ -86,6 +86,27 @@ describe("apple/authenticate", () => {
       .toBe(requestCall.body);
   });
 
+  it('reads a wrapped Apple challenge and a wrapped verification result in the same session', async () => {
+    function envelope(data: Record<string, unknown>) {
+      const xml = buildPlist(data);
+      return '<Document><Protocol>' + xml.slice(xml.indexOf('<plist')) + '</Protocol></Document>';
+    }
+    vi.mocked(appleRequest)
+      .mockResolvedValueOnce(response(200, {
+        body: envelope({ failureType: '', customerMessage: 'MZFinance.BadLogin.Configurator_message' }),
+      }))
+      .mockResolvedValueOnce(response(200, {
+        body: envelope({ accountInfo: { appleId: 'fixture@example.test', address: {} }, passwordToken: 'fixture-token', dsPersonId: '123' }),
+      }));
+    const session = new AuthenticationSession('fixture@example.test', 'fixture-password', 'aabbccddeeff');
+    await expect(session.authenticate()).rejects.toMatchObject({ codeRequired: true });
+    await expect(session.authenticate('123456')).resolves.toMatchObject({
+      appleId: 'fixture@example.test', directoryServicesIdentifier: '123', passwordToken: 'fixture-token',
+    });
+    expect(fetchBag).toHaveBeenCalledTimes(1);
+    expect(appleRequest).toHaveBeenCalledTimes(2);
+  });
+
   it("preserves the complete storefront header for authenticated requests", async () => {
     vi.mocked(appleRequest).mockResolvedValueOnce({
       status: 200,

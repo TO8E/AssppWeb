@@ -46,8 +46,11 @@ function escapeXml(s: string): string {
 // Native browser plist parser — avoids @xmldom/xmldom bundling issues
 export function parsePlist(xml: string): any {
   const doc = new DOMParser().parseFromString(xml, "text/xml");
-  const root = doc.documentElement;
-  if (root.nodeName !== "plist") {
+  const documentRoot = doc.documentElement;
+  const root = documentRoot.nodeName === 'Document'
+    ? documentRoot.querySelector(':scope > Protocol:only-child > plist:only-child')
+    : documentRoot;
+  if (!root || root.nodeName !== 'plist') {
     throw new Error("Invalid plist: root element is not <plist>");
   }
   const firstChild = root.firstElementChild;
